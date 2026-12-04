@@ -12,6 +12,8 @@ ZmqTcpReceiver::ZmqTcpReceiver(const BenchmarkConfig& cfg,
 
 std::expected<void, Error> ZmqTcpReceiver::bind() {
     try {
+        // Blocking recv woken by arrival (no polling latency); timeout only to observe stop
+        socket_.set(zmq::sockopt::rcvtimeo, 100);
         if (config_.zmq_pattern == ZmqPattern::PubSub) {
             // SUB connects to PUB's bind address
             auto endpoint = std::format("tcp://{}:{}", config_.host, config_.port);
@@ -33,8 +35,10 @@ std::expected<void, Error> ZmqTcpReceiver::start() {
     return {};
 }
 
+// ZMQ sockets are not thread-safe: join the recv thread (exits within rcvtimeo) before close.
 std::expected<void, Error> ZmqTcpReceiver::stop() {
     thread_.request_stop();
+    if (thread_.joinable()) thread_.join();
     socket_.close();
     return {};
 }
@@ -42,11 +46,7 @@ std::expected<void, Error> ZmqTcpReceiver::stop() {
 void ZmqTcpReceiver::recv_loop(std::stop_token st) {
     while (!st.stop_requested()) {
         zmq::message_t msg;
-        auto result = socket_.recv(msg, zmq::recv_flags::dontwait);
-        if (!result) {
-            std::this_thread::sleep_for(std::chrono::microseconds(100));
-            continue;
-        }
+        if (!socket_.recv(msg, zmq::recv_flags::none)) continue;  // timeout
         // For PUB/SUB: first frame is topic, second is wire data
         if (config_.zmq_pattern == ZmqPattern::PubSub) {
             if (socket_.get(zmq::sockopt::rcvmore)) {

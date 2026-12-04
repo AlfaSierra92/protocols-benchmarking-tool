@@ -58,8 +58,8 @@ std::expected<void, Error> UdpSender::do_send(std::span<const uint8_t> wire) {
     const uint32_t fhdr_size = static_cast<uint32_t>(sizeof(FragmentHeader));
     const uint32_t max_data  = mtu - fhdr_size;
 
-    if (wire.size() <= mtu) {
-        // Single datagram (no fragmentation) — still prepend FragmentHeader
+    if (wire.size() <= max_data) {
+        // Single datagram (FragmentHeader + wire ≤ MTU)
         FragmentHeader fhdr;
         // Extract message_id from WireHeader at start of wire
         WireHeader wh;

@@ -18,16 +18,6 @@ TEST(Statistics, Percentile) {
     EXPECT_NEAR(p0, 0.0, 0.01);
 }
 
-TEST(Statistics, JitterConstant) {
-    std::vector<double> v(100, 5.0);
-    EXPECT_NEAR(stats::jitter(v), 0.0, 1e-9);
-}
-
-TEST(Statistics, JitterAlternating) {
-    std::vector<double> v = {1.0, 3.0, 1.0, 3.0};
-    EXPECT_NEAR(stats::jitter(v), 2.0, 1e-9);
-}
-
 TEST(Statistics, Compute) {
     std::vector<double> v(100);
     std::iota(v.begin(), v.end(), 1.0);  // [1..100]

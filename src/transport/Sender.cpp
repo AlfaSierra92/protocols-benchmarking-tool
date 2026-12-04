@@ -62,9 +62,9 @@ std::expected<WireHeader, Error> Sender::send(uint64_t seq_id, bool is_warmup) {
     return hdr;
 }
 
-std::expected<void, Error> Sender::send_sentinel(uint64_t last_seq_id) {
+std::expected<void, Error> Sender::send_sentinel(uint64_t msgs_sent) {
     WireHeader hdr;
-    hdr.sequence_id      = last_seq_id;
+    hdr.sequence_id      = msgs_sent;
     hdr.ntp_offset_ns    = ntp_info_.offset_ns;
     hdr.ntp_uncertainty_ns = ntp_info_.uncertainty_ns;
     hdr.serializer_id    = static_cast<uint8_t>(config_.serializer);

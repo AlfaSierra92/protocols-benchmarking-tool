@@ -13,7 +13,7 @@ std::string CsvPacketWriter::header() {
            "ntp_uncertainty_sender_ns,ntp_uncertainty_receiver_ns,ntp_disabled,"
            "e2e_delay_us,ntp_sync_uncertainty_us,serialization_us,compression_us,transport_us,"
            "decompression_us,deserialization_us,processing_us,"
-           "jitter_us,is_out_of_order,is_duplicate,seq_gap\n";
+           "jitter_us,is_out_of_order,is_duplicate,seq_gap,decode_ok\n";
 }
 
 CsvPacketWriter::CsvPacketWriter(const std::filesystem::path& path, CsvRowContext ctx)
@@ -50,11 +50,12 @@ void CsvPacketWriter::write_row(const PacketMetrics& m) {
                         m.compression_us, m.transport_us);
     out_ << std::format("{:.3f},{:.3f},{:.3f},",
                         m.decompression_us, m.deserialization_us, m.processing_us);
-    out_ << std::format("{:.3f},{},{},{}\n",
+    out_ << std::format("{:.3f},{},{},{},{}\n",
                         m.jitter_us,
                         m.is_out_of_order ? 1 : 0,
                         m.is_duplicate    ? 1 : 0,
-                        m.seq_gap);
+                        m.seq_gap,
+                        m.decode_ok ? 1 : 0);
     if (++rows_since_flush_ >= kFlushEvery) {
         out_.flush();
         rows_since_flush_ = 0;

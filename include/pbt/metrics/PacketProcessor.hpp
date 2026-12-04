@@ -32,7 +32,7 @@ public:
     [[nodiscard]] RunResult finalize() const;
 
 private:
-    void process_loop(std::stop_token st);
+    void process_loop();
     PacketMetrics compute(InboundPacket& pkt);
 
     BoundedBlockingQueue<InboundPacket>& queue_;
@@ -45,7 +45,14 @@ private:
     // Sequential state — no mutex needed (single processing thread)
     uint64_t last_seq_id_{0};
     bool     first_packet_{true};
+    bool     have_last_e2e_{false};
     double   last_e2e_delay_us_{0.0};
+
+    // Throughput window: measured (non-warmup, decoded) packets by arrival time
+    int64_t  first_rx_ns_{0};
+    int64_t  last_rx_ns_{0};
+    uint64_t rx_count_{0};
+    uint64_t rx_bytes_after_first_{0};
 
     // NTP sync diagnostics captured from the first packet (constant for the whole run —
     // NTP is queried once at process startup, see NtpSync::query call site in main.cpp)
@@ -56,8 +63,7 @@ private:
     int64_t  ntp_sender_uncertainty_ns_{0};
     int64_t  ntp_receiver_uncertainty_ns_{0};
 
-    WelfordAccumulator e2e_acc_, jitter_acc_, ser_acc_, cmp_acc_,
-                       decomp_acc_, deser_acc_, proc_acc_;
+    WelfordAccumulator e2e_acc_, jitter_acc_, ser_acc_, cmp_acc_, decomp_acc_, deser_acc_;
 
     // Algorithm R reservoir for e2e percentiles (capped at 100k)
     std::vector<double> reservoir_e2e_us_;
@@ -67,6 +73,7 @@ private:
     uint64_t out_of_order_{0};
     uint64_t duplicates_{0};
     uint64_t crc_errors_{0};
+    uint64_t decode_errors_{0};
     uint64_t total_seq_gap_{0};
     uint64_t overflow_count_{0};
     uint64_t fragment_timeout_count_{0};

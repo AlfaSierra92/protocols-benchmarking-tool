@@ -19,12 +19,13 @@ PacketProcessor::PacketProcessor(BoundedBlockingQueue<InboundPacket>& queue,
 }
 
 void PacketProcessor::start() {
-    thread_ = std::jthread([this](std::stop_token st) { process_loop(st); });
+    thread_ = std::jthread([this] { process_loop(); });
 }
 
+// Drains remaining items, then joins: finalize() must not race the processing thread.
 void PacketProcessor::stop() {
-    thread_.request_stop();
     queue_.stop();
+    if (thread_.joinable()) thread_.join();
 }
 
 PacketMetrics PacketProcessor::compute(InboundPacket& pkt) {
@@ -63,34 +64,35 @@ PacketMetrics PacketProcessor::compute(InboundPacket& pkt) {
                 == pkt.header.payload_crc32);
     if (!m.crc_ok) {
         ++crc_errors_;
-        // Still compute timing from header; skip decompress/deserialize
         m.ts_processed_ns = now_ns();
         return m;
     }
 
-    // Decompress
+    // Decompress + deserialize (stamp start here: excludes queue wait and CRC)
+    const int64_t ts_decomp_start_ns = now_ns();
     auto decomp = cmp_.decompress(pkt.wire_payload, pkt.header.original_size);
     m.ts_decompressed_ns = now_ns();
-    if (!decomp) { m.ts_processed_ns = now_ns(); return m; }
-
-    // Deserialize
-    auto deser = ser_.deserialize(*decomp);
-    m.ts_deserialized_ns = now_ns();
-    if (!deser) { m.ts_processed_ns = now_ns(); return m; }
-
+    if (decomp) {
+        m.decode_ok          = ser_.deserialize(*decomp).has_value();
+        m.ts_deserialized_ns = now_ns();
+    }
     m.ts_processed_ns = now_ns();
+    if (!m.decode_ok) {
+        ++decode_errors_;
+        return m;
+    }
 
     // Derived latencies (µs)
-    m.serialization_us = ns_to_us(m.ts_serialized_ns  - m.ts_created_ns);
-    m.compression_us   = ns_to_us(m.ts_compressed_ns  - m.ts_serialized_ns);
-    m.transport_us     = ns_to_us(m.ts_sent_ns         - m.ts_compressed_ns);
-    m.decompression_us = ns_to_us(m.ts_decompressed_ns - m.ts_received_ns);
+    m.serialization_us   = ns_to_us(m.ts_serialized_ns   - m.ts_created_ns);
+    m.compression_us     = ns_to_us(m.ts_compressed_ns   - m.ts_serialized_ns);
+    m.decompression_us   = ns_to_us(m.ts_decompressed_ns - ts_decomp_start_ns);
     m.deserialization_us = ns_to_us(m.ts_deserialized_ns - m.ts_decompressed_ns);
-    m.processing_us    = ns_to_us(m.ts_processed_ns   - m.ts_deserialized_ns);
+    m.processing_us      = ns_to_us(m.ts_processed_ns    - m.ts_deserialized_ns);
 
     m.e2e_delay_us = compute_e2e_delay_us(m.ts_received_ns, m.ts_sent_ns,
                                            m.ntp_offset_sender_ns, m.ntp_offset_receiver_ns,
                                            m.ntp_disabled);
+    m.transport_us = m.e2e_delay_us;
     m.ntp_sync_uncertainty_us = m.ntp_disabled ? 0.0
         : ns_to_us(m.ntp_uncertainty_sender_ns + m.ntp_uncertainty_receiver_ns);
 
@@ -98,59 +100,57 @@ PacketMetrics PacketProcessor::compute(InboundPacket& pkt) {
     if (first_packet_) {
         first_packet_  = false;
         last_seq_id_   = m.seq_id;
-        m.seq_gap      = 0;
+    } else if (m.seq_id < last_seq_id_) {
+        m.is_out_of_order = true;
+        ++out_of_order_;
+    } else if (m.seq_id == last_seq_id_) {
+        m.is_duplicate = true;
+        ++duplicates_;
     } else {
-        if (m.seq_id < last_seq_id_) {
-            m.is_out_of_order = true;
-            ++out_of_order_;
-        } else if (m.seq_id == last_seq_id_) {
-            m.is_duplicate = true;
-            ++duplicates_;
-        } else {
-            m.seq_gap = static_cast<int64_t>(m.seq_id - last_seq_id_ - 1);
-            total_seq_gap_ += static_cast<uint64_t>(m.seq_gap);
-            last_seq_id_ = m.seq_id;
-        }
+        m.seq_gap = static_cast<int64_t>(m.seq_id - last_seq_id_ - 1);
+        total_seq_gap_ += static_cast<uint64_t>(m.seq_gap);
+        last_seq_id_ = m.seq_id;
     }
 
-    m.jitter_us = m.is_warmup ? 0.0 : std::abs(m.e2e_delay_us - last_e2e_delay_us_);
-    if (!m.is_warmup) last_e2e_delay_us_ = m.e2e_delay_us;
+    // Jitter: |Δe2e| between consecutive measured packets in arrival order (first one has none)
+    if (!m.is_warmup) {
+        if (have_last_e2e_) m.jitter_us = std::abs(m.e2e_delay_us - last_e2e_delay_us_);
+        last_e2e_delay_us_ = m.e2e_delay_us;
+    }
 
     return m;
 }
 
-void PacketProcessor::process_loop(std::stop_token st) {
+void PacketProcessor::process_loop() {
     std::mt19937_64 rng{std::random_device{}()};
 
-    while (true) {
-        auto opt = queue_.pop();
-        if (!opt) break;
+    while (auto opt = queue_.pop()) {
         auto m = compute(*opt);
         writer_.write_row(m);
         ++msgs_received_;
 
-        if (m.is_warmup) continue;  // warmup excluded from statistics
+        if (m.is_warmup || !m.decode_ok) continue;  // warmup / undecodable excluded from stats
 
-        // Update Welford accumulators
-        if (m.crc_ok) {
-            e2e_acc_.update(m.e2e_delay_us);
-            jitter_acc_.update(m.jitter_us);
-            ser_acc_.update(m.serialization_us);
-            cmp_acc_.update(m.compression_us);
-            decomp_acc_.update(m.decompression_us);
-            deser_acc_.update(m.deserialization_us);
-            proc_acc_.update(m.processing_us);
+        if (have_last_e2e_) jitter_acc_.update(m.jitter_us);
+        have_last_e2e_ = true;
+        e2e_acc_.update(m.e2e_delay_us);
+        ser_acc_.update(m.serialization_us);
+        cmp_acc_.update(m.compression_us);
+        decomp_acc_.update(m.decompression_us);
+        deser_acc_.update(m.deserialization_us);
 
-            // Algorithm R reservoir sampling
-            ++reservoir_count_;
-            if (reservoir_e2e_us_.size() < kReservoirCap) {
-                reservoir_e2e_us_.push_back(m.e2e_delay_us);
-            } else {
-                std::uniform_int_distribution<uint64_t> dist(0, reservoir_count_ - 1);
-                auto j = dist(rng);
-                if (j < kReservoirCap)
-                    reservoir_e2e_us_[j] = m.e2e_delay_us;
-            }
+        // Throughput window
+        if (rx_count_++ == 0) first_rx_ns_ = m.ts_received_ns;
+        else                  rx_bytes_after_first_ += m.wire_size_bytes;
+        last_rx_ns_ = m.ts_received_ns;
+
+        // Algorithm R reservoir sampling (percentiles only)
+        ++reservoir_count_;
+        if (reservoir_e2e_us_.size() < kReservoirCap) {
+            reservoir_e2e_us_.push_back(m.e2e_delay_us);
+        } else {
+            std::uniform_int_distribution<uint64_t> dist(0, reservoir_count_ - 1);
+            if (auto j = dist(rng); j < kReservoirCap) reservoir_e2e_us_[j] = m.e2e_delay_us;
         }
     }
 }
@@ -163,6 +163,7 @@ RunResult PacketProcessor::finalize() const {
     r.out_of_order_count      = out_of_order_;
     r.duplicate_count         = duplicates_;
     r.crc_error_count         = crc_errors_;
+    r.decode_error_count      = decode_errors_;
     r.total_seq_gap           = total_seq_gap_;
     r.overflow_count          = overflow_count_;
     r.fragment_timeout_count  = fragment_timeout_count_;
@@ -181,17 +182,25 @@ RunResult PacketProcessor::finalize() const {
                                           / static_cast<double>(sent));
     }
 
-    // Percentiles from reservoir
-    auto reservoir_copy = reservoir_e2e_us_;
-    r.e2e = stats::compute(reservoir_copy);
+    // Throughput over measured arrival window ((n-1) intervals between n arrivals)
+    if (rx_count_ > 1 && last_rx_ns_ > first_rx_ns_) {
+        const double span_s = static_cast<double>(last_rx_ns_ - first_rx_ns_) / 1e9;
+        r.throughput_msgs_per_sec  = static_cast<double>(rx_count_ - 1) / span_s;
+        r.throughput_bytes_per_sec = static_cast<double>(rx_bytes_after_first_) / span_s;
+    }
 
-    // Other latencies from Welford only (no percentiles beyond mean/stddev)
     auto fill = [](LatencyStats& ls, const WelfordAccumulator& acc) {
         ls.mean_us   = acc.mean();
         ls.stddev_us = acc.stddev();
         ls.min_us    = acc.min();
         ls.max_us    = acc.max();
     };
+    // e2e: percentiles from reservoir, moments exact from Welford, jitter in arrival order
+    auto reservoir_copy = reservoir_e2e_us_;
+    r.e2e = stats::compute(reservoir_copy);
+    fill(r.e2e, e2e_acc_);
+    r.e2e.jitter_us = jitter_acc_.mean();
+    r.transport     = r.e2e;  // transport == sent→received transit
     fill(r.serialization,   ser_acc_);
     fill(r.compression,     cmp_acc_);
     fill(r.decompression,   decomp_acc_);

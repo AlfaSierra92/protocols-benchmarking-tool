@@ -278,79 +278,58 @@ int main(int argc, char* argv[]) {
             sw = std::make_unique<CsvSenderWriter>(dm.output_dir() / "sender_log.csv");
         }
 
-        const uint64_t warmup_msgs = static_cast<uint64_t>(cfg.warmup_s)
-                                   * cfg.message_rate_hz;
-        const uint64_t measure_msgs = static_cast<uint64_t>(cfg.duration_s)
-                                    * cfg.message_rate_hz;
         const bool burst = (cfg.message_rate_hz == 0);
-
-        auto interval_ns = burst ? std::chrono::nanoseconds{0}
-                                 : std::chrono::nanoseconds{
-                                       1'000'000'000LL / cfg.message_rate_hz};
+        const auto interval_ns = burst ? std::chrono::nanoseconds{0}
+                                       : std::chrono::nanoseconds{
+                                             1'000'000'000LL / cfg.message_rate_hz};
 
         uint64_t seq_id = 0;
         bool rate_warned = false;
         auto last_warn_time = std::chrono::steady_clock::now();
 
-        // Warmup
-        std::cerr << std::format("[SENDER] warmup: {} messages\n", warmup_msgs);
-        auto t_start = std::chrono::steady_clock::now();
-        for (uint64_t i = 0; i < warmup_msgs; ++i, ++seq_id) {
-            auto t_target = t_start + interval_ns * static_cast<int64_t>(i);
-            auto res = sender->send(seq_id, /*is_warmup=*/true);
-            if (!res) { std::cerr << "[WARN] send: " << res.error().message << '\n'; }
-            if (sw && res) sw->write_row(*res, res->original_size,
-                                          static_cast<uint32_t>(sizeof(WireHeader))
-                                          + res->payload_size);
-            if (!burst) {
-                auto now = std::chrono::steady_clock::now();
-                if (now < t_target) std::this_thread::sleep_until(t_target);
-                else if (now - t_target > interval_ns * 2) {
-                    if (!rate_warned || now - last_warn_time > 1s) {
-                        double elapsed_s = std::chrono::duration<double>(now - t_start).count();
-                        double measured_hz = elapsed_s > 0.0 ? (i + 1) / elapsed_s : 0.0;
-                        std::cerr << std::format("[WARN] rate behind target: expected={} hz measured={:.0f} hz\n",
-                                                 cfg.message_rate_hz, measured_hz);
-                        rate_warned = true;
-                        last_warn_time = now;
-                    }
+        // Paced mode: phase_s * rate messages on a fixed schedule.
+        // Burst mode (rate 0): back-to-back sends until phase_s elapses. Returns messages sent.
+        auto run_phase = [&](uint32_t phase_s, bool is_warmup) -> uint64_t {
+            const auto t_start = std::chrono::steady_clock::now();
+            const auto t_end   = t_start + std::chrono::seconds{phase_s};
+            const uint64_t n   = static_cast<uint64_t>(phase_s) * cfg.message_rate_hz;
+            uint64_t i = 0;
+            for (; burst ? std::chrono::steady_clock::now() < t_end : i < n; ++i, ++seq_id) {
+                auto res = sender->send(seq_id, is_warmup);
+                if (!res) std::cerr << "[WARN] send: " << res.error().message << '\n';
+                else if (sw) sw->write_row(*res, res->original_size,
+                                           static_cast<uint32_t>(sizeof(WireHeader))
+                                           + res->payload_size);
+                if (burst) continue;
+                const auto t_target = t_start + interval_ns * static_cast<int64_t>(i + 1);
+                const auto now      = std::chrono::steady_clock::now();
+                if (now < t_target) {
+                    std::this_thread::sleep_until(t_target);
+                } else if (now - t_target > interval_ns * 2
+                           && (!rate_warned || now - last_warn_time > 1s)) {
+                    const double elapsed_s = std::chrono::duration<double>(now - t_start).count();
+                    std::cerr << std::format(
+                        "[WARN] rate behind target: expected={} hz measured={:.0f} hz\n",
+                        cfg.message_rate_hz, (i + 1) / elapsed_s);
+                    rate_warned    = true;
+                    last_warn_time = now;
                 }
             }
-        }
+            return i;
+        };
 
-        // Measurement
-        std::cerr << std::format("[SENDER] measuring: {} messages\n", measure_msgs);
-        t_start = std::chrono::steady_clock::now();
-        for (uint64_t i = 0; i < measure_msgs; ++i, ++seq_id) {
-            auto t_target = t_start + interval_ns * static_cast<int64_t>(i);
-            auto res = sender->send(seq_id, /*is_warmup=*/false);
-            if (!res) { std::cerr << "[WARN] send: " << res.error().message << '\n'; }
-            if (sw && res) sw->write_row(*res, res->original_size,
-                                          static_cast<uint32_t>(sizeof(WireHeader))
-                                          + res->payload_size);
-            if (!burst) {
-                auto now = std::chrono::steady_clock::now();
-                if (now < t_target) std::this_thread::sleep_until(t_target);
-                else if (now - t_target > interval_ns * 2) {
-                    if (!rate_warned || now - last_warn_time > 1s) {
-                        double elapsed_s = std::chrono::duration<double>(now - t_start).count();
-                        double measured_hz = elapsed_s > 0.0 ? (i + 1) / elapsed_s : 0.0;
-                        std::cerr << std::format("[WARN] rate behind target: expected={} hz measured={:.0f} hz\n",
-                                                 cfg.message_rate_hz, measured_hz);
-                        rate_warned = true;
-                        last_warn_time = now;
-                    }
-                }
-            }
-        }
+        std::cerr << std::format("[SENDER] warmup: {} s{}\n", cfg.warmup_s, burst ? " (burst)" : "");
+        run_phase(cfg.warmup_s, /*is_warmup=*/true);
+        std::cerr << std::format("[SENDER] measuring: {} s{}\n", cfg.duration_s, burst ? " (burst)" : "");
+        const uint64_t measured = run_phase(cfg.duration_s, /*is_warmup=*/false);
 
-        // Sentinel
-        if (auto r = sender->send_sentinel(seq_id - 1); !r)
+        // Sentinel carries the total sent count (warmup included) — never collides with a data seq
+        if (auto r = sender->send_sentinel(seq_id); !r)
             std::cerr << "[WARN] sentinel: " << r.error().message << '\n';
 
         sender->disconnect();
         if (sw) sw->flush();
-        std::cerr << "[SENDER] done. msgs_sent=" << measure_msgs << '\n';
+        std::cerr << std::format("[SENDER] done. msgs_sent={} (measured={})\n", seq_id, measured);
         return 0;
     }
 
@@ -391,7 +370,6 @@ int main(int argc, char* argv[]) {
             std::cerr << "[WARN] timeout — sentinel not received\n";
 
         receiver->stop();
-        queue.stop();
         processor.stop();
 
         std::optional<uint64_t> msgs_sent;

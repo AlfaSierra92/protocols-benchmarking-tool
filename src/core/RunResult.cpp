@@ -30,6 +30,7 @@ nlohmann::json RunResult::to_json() const {
     j["overflow_count"]          = overflow_count;
     j["fragment_timeout_count"]  = fragment_timeout_count;
     j["crc_error_count"]         = crc_error_count;
+    j["decode_error_count"]      = decode_error_count;
     j["total_seq_gap"]           = total_seq_gap;
     if (msgs_sent.has_value())
         j["packet_loss_pct"]     = packet_loss_pct;

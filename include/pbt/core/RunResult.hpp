@@ -17,6 +17,7 @@ struct RunResult {
     uint64_t overflow_count{0};
     uint64_t fragment_timeout_count{0};
     uint64_t crc_error_count{0};
+    uint64_t decode_error_count{0};
     uint64_t total_seq_gap{0};
 
     double packet_loss_pct{0.0};

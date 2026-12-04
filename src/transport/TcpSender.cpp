@@ -7,6 +7,9 @@
 #include <cstring>
 #include <format>
 #include <netdb.h>
+#include <netinet/in.h>
+#include <netinet/tcp.h>
+#include <sys/uio.h>
 #include <sys/socket.h>
 #include <unistd.h>
 
@@ -32,10 +35,18 @@ std::expected<void, Error> TcpSender::connect() {
     if (rc != 0)
         return std::unexpected(Error{std::format("getaddrinfo: {}", gai_strerror(rc))});
     fd_ = ::socket(res->ai_family, res->ai_socktype, 0);
-    rc  = ::connect(fd_, res->ai_addr, res->ai_addrlen);
+    if (fd_ < 0) {
+        freeaddrinfo(res);
+        return std::unexpected(Error{std::format("socket: {}", strerror(errno))});
+    }
+    rc = ::connect(fd_, res->ai_addr, res->ai_addrlen);
     freeaddrinfo(res);
     if (rc != 0)
         return std::unexpected(Error{std::format("connect: {}", strerror(errno))});
+    // Disable Nagle: otherwise small messages wait for delayed ACKs (tens of ms of fake latency)
+    int one = 1;
+    if (::setsockopt(fd_, IPPROTO_TCP, TCP_NODELAY, &one, sizeof(one)) != 0)
+        return std::unexpected(Error{std::format("TCP_NODELAY: {}", strerror(errno))});
     return {};
 }
 
@@ -44,17 +55,30 @@ std::expected<void, Error> TcpSender::disconnect() {
     return {};
 }
 
+// Length prefix + body in one gather write (one segment, no copy).
 std::expected<void, Error> TcpSender::do_send(std::span<const uint8_t> wire) {
-    uint32_t len = static_cast<uint32_t>(wire.size());
-    uint32_t len_ne = htonl(len);
-    if (::send(fd_, &len_ne, 4, MSG_NOSIGNAL) != 4)
-        return std::unexpected(Error{std::format("send length: {}", strerror(errno))});
-    std::size_t sent = 0;
-    while (sent < wire.size()) {
-        ssize_t n = ::send(fd_, wire.data() + sent, wire.size() - sent, MSG_NOSIGNAL);
-        if (n <= 0)
-            return std::unexpected(Error{std::format("send data: {}", strerror(errno))});
-        sent += static_cast<std::size_t>(n);
+    uint32_t len_ne = htonl(static_cast<uint32_t>(wire.size()));
+    iovec iov[2]{{&len_ne, sizeof(len_ne)},
+                 {const_cast<uint8_t*>(wire.data()), wire.size()}};
+    msghdr msg{};
+    msg.msg_iov    = iov;
+    msg.msg_iovlen = 2;
+    while (msg.msg_iovlen > 0) {
+        ssize_t n = ::sendmsg(fd_, &msg, MSG_NOSIGNAL);
+        if (n < 0) {
+            if (errno == EINTR) continue;
+            return std::unexpected(Error{std::format("send: {}", strerror(errno))});
+        }
+        auto left = static_cast<std::size_t>(n);
+        while (msg.msg_iovlen > 0 && left >= msg.msg_iov[0].iov_len) {
+            left -= msg.msg_iov[0].iov_len;
+            ++msg.msg_iov;
+            --msg.msg_iovlen;
+        }
+        if (msg.msg_iovlen > 0) {
+            msg.msg_iov[0].iov_base = static_cast<uint8_t*>(msg.msg_iov[0].iov_base) + left;
+            msg.msg_iov[0].iov_len -= left;
+        }
     }
     return {};
 }

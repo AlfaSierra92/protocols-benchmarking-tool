@@ -45,7 +45,7 @@ struct PacketMetrics {
     double ntp_sync_uncertainty_us{0.0};  // ± band on e2e_delay_us from clock-sync error; 0 when ntp_disabled
     double serialization_us{0.0};
     double compression_us{0.0};
-    double transport_us{0.0};
+    double transport_us{0.0};       // network transit sent→received (NTP-corrected) == e2e_delay_us
     double decompression_us{0.0};
     double deserialization_us{0.0};
     double processing_us{0.0};
@@ -53,6 +53,7 @@ struct PacketMetrics {
 
     bool    is_warmup{false};
     bool    crc_ok{true};
+    bool    decode_ok{false};     // decompress + deserialize succeeded
     bool    is_out_of_order{false};
     bool    is_duplicate{false};
     int64_t seq_gap{0};

@@ -26,7 +26,8 @@ public:
     [[nodiscard]] std::expected<WireHeader, Error> send(uint64_t seq_id,
                                                          bool is_warmup = false);
 
-    [[nodiscard]] std::expected<void, Error> send_sentinel(uint64_t last_seq_id);
+    // Sentinel sequence_id = total messages sent (one past the last data seq).
+    [[nodiscard]] std::expected<void, Error> send_sentinel(uint64_t msgs_sent);
 
     virtual std::expected<void, Error> connect()    = 0;
     virtual std::expected<void, Error> disconnect() = 0;

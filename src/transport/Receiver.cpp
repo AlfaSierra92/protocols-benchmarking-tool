@@ -31,7 +31,7 @@ void Receiver::on_wire_bytes(std::span<const uint8_t> wire) {
 
     if (hdr.is_sentinel()) {
         sentinel_received_      = true;
-        msgs_sent_from_sentinel_ = hdr.sequence_id + 1;
+        msgs_sent_from_sentinel_ = hdr.sequence_id;
         return;
     }
 

@@ -43,3 +43,17 @@ TEST(BoundedBlockingQueue, StopUnblocksConsumer) {
 
     EXPECT_FALSE(result.has_value());  // nullopt after stop+empty
 }
+
+// Producer must never drop while the consumer holds the lock (only when full).
+TEST(BoundedBlockingQueue, NoDropUnderContention) {
+    constexpr int kN = 200'000;
+    BoundedBlockingQueue<int> q(kN);
+    int popped = 0;
+    std::thread consumer([&] { while (q.pop()) ++popped; });
+    int dropped = 0;
+    for (int i = 0; i < kN; ++i) dropped += !q.try_push(i);
+    q.stop();
+    consumer.join();
+    EXPECT_EQ(dropped, 0);
+    EXPECT_EQ(popped, kN);
+}

@@ -7,7 +7,7 @@
 namespace pbt {
 
 // Thread-safe blocking queue with bounded capacity.
-// Network thread: try_push (non-blocking, drops if full or lock contended).
+// Network thread: try_push (never waits for space; drops only if full).
 // Processing thread: pop (blocks until item available or stopped).
 template <typename T>
 class BoundedBlockingQueue {
@@ -15,9 +15,11 @@ public:
     explicit BoundedBlockingQueue(std::size_t capacity) : capacity_(capacity) {}
 
     bool try_push(T&& item) {
-        std::unique_lock<std::mutex> lk(mu_, std::try_to_lock);
-        if (!lk || buf_.size() >= capacity_) return false;
-        buf_.push_back(std::move(item));
+        {
+            std::lock_guard<std::mutex> lk(mu_);
+            if (buf_.size() >= capacity_) return false;
+            buf_.push_back(std::move(item));
+        }
         cv_.notify_one();
         return true;
     }
