@@ -17,6 +17,7 @@ from .results import RunResult, describe
 _FIG_W, _FIG_H = 12, 7
 _PANEL_H = 1.8          # height of one run's panel in per-run timelines
 _DPI = 150
+_ALPHA_HIST = 0.35
 _ALPHA_SCATTER = 0.3
 
 _LATENCY_DIMS = [
@@ -160,7 +161,8 @@ def _plot_hist(ctx: _Ctx, dim_key: str, col: str, title: str, out_dir: Path) -> 
             _note_clipped(ax, series, bins[-1])
         for s, color in zip(series, ctx.colors):
             if not s.empty:
-                ax.hist(s, bins=bins, histtype="step", linewidth=1.8, color=color)
+                ax.hist(s, bins=bins, histtype="stepfilled", alpha=_ALPHA_HIST, color=color,
+                        edgecolor=color, linewidth=1.2)
         ax.xaxis.set_major_formatter(_US)
     ax.set_xlabel(title)
     ax.set_ylabel("Packets")
@@ -190,7 +192,7 @@ def _plot_timeline(ctx: _Ctx, col: str, title: str, out_dir: Path, stem: str) ->
         pts = s > 0 if log else slice(None)  # log axis cannot show 0 (e.g. first jitter sample)
         ax.scatter(t[pts], s[pts], s=5, alpha=_ALPHA_SCATTER, color=color, linewidths=0)
         med = s.rolling(max(1, len(s) // 20), min_periods=1, center=True).median()
-        ax.plot(t, med, color="black", linewidth=1.2, label="rolling median")
+        ax.plot(t, med, color=color, linewidth=2.2)
         ax.grid(True, which="major", alpha=0.3)
     if log:
         axes[0].set_yscale("log")
@@ -199,10 +201,9 @@ def _plot_timeline(ctx: _Ctx, col: str, title: str, out_dir: Path, stem: str) ->
         axes[0].set_ylim(min(0.0, float(pd.concat(series).min())), hi)
         _note_clipped(axes[0], series, hi)
     axes[0].yaxis.set_major_formatter(_US)
-    axes[0].legend(loc="upper right", fontsize=8, frameon=False)
     axes[-1].set_xlabel("Elapsed time (s)")
     fig.supylabel(title)
-    return _finish(fig, ctx, f"{title} over Time", out_dir, stem)
+    return _finish(fig, ctx, f"{title} over Time (points: packets, line: rolling median)", out_dir, stem)
 
 
 # ── Latency summary bar chart ──────────────────────────────────────────────────

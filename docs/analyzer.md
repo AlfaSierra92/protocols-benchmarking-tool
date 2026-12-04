@@ -75,8 +75,8 @@ plots/20260625_143022_500hz_512B_10s/
 
 | File | Source | Description |
 |------|--------|-------------|
-| `hist_{dim}` | `packets.csv` | Overlaid step histograms, one outline per run, shared bins. Log-spaced bins/axis when values span > 2 decades. Dimensions with all-zero values (e.g. `serialization` when `serializer=none`) are annotated as N/A. |
-| `scatter_{dim}` | `packets.csv` | One panel per run (shared x/y axes): every packet as a point (x = elapsed seconds from first received packet) + rolling median (window = 5% of packet count). Log y-axis when values span > 2 decades. `scatter_e2e` is the end-to-end delay timeline. |
+| `hist_{dim}` | `packets.csv` | Overlaid semi-transparent filled histograms (alpha 0.35, solid outline), one per run, shared bins. Log-spaced bins/axis when values span > 2 decades. Dimensions with all-zero values (e.g. `serialization` when `serializer=none`) are annotated as N/A. |
+| `scatter_{dim}` | `packets.csv` | One panel per run (shared x/y axes): every packet as a faint point (x = elapsed seconds from first received packet) + rolling median as a bold line of the same color (window = 5% of packet count). Log y-axis when values span > 2 decades. `scatter_e2e` is the end-to-end delay timeline. |
 
 Latency dimensions: `e2e`, `serialization`, `compression`, `transport`, `decompression`, `deserialization`.
 
