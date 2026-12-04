@@ -15,7 +15,7 @@ Requires CMake ≥ 3.28 and a C++23 compiler. All dependencies are fetched autom
 cmake -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build -j$(sysctl -n hw.logicalcpu)
 
-# Configure + build (Linux)
+# Configure + build (Linux x86_64/aarch64; GCC >= 13)
 cmake -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build -j$(nproc)
 
@@ -26,7 +26,7 @@ cmake --build build-arm -j$(nproc)
 
 # Tests
 ctest --test-dir build --output-on-failure
-# MQTT tests require: export MQTT_HOST=... MQTT_PORT=...
+# MQTT tests require a broker: export MQTT_HOST=... MQTT_PORT=... (auth test: MQTT_AUTH_PORT, MQTT_USER, MQTT_PASSWORD) — see docs/build.md
 ```
 
 ## Running
