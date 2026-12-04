@@ -229,8 +229,11 @@ def _plot_reliability_throughput(runs: list[RunResult], out_dir: Path) -> list[P
         bars = ax.bar(x, np.nan_to_num(vals), color=colors[:len(runs)])
         ax.bar_label(bars, labels=["n/a" if np.isnan(v) else _fmt(v) for v in vals],
                      fontsize=7, padding=2)
-        if not np.nansum(vals):
-            ax.set_ylim(0, 1)  # all zero: keep a sane axis instead of ±0.04
+        if not np.nansum(vals):  # all zero: say so instead of an empty ±0.04 axis
+            ax.set_ylim(0, 1)
+            ax.set_yticks([])
+            ax.text(0.5, 0.5, "no events\n(all 0)", transform=ax.transAxes,
+                    ha="center", va="center", fontsize=11, color="gray")
         ax.set_title(title, fontsize=9)
         ax.set_ylabel(unit, fontsize=8)
         ax.set_xticks(x)

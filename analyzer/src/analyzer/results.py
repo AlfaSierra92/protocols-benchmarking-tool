@@ -40,7 +40,12 @@ class RunResult:
     @property
     def legend(self) -> str:
         c = self.config
-        return f"{c.get('protocol','?')}/{c.get('serializer','?')}/{c.get('compression','?')}"
+        proto = c.get("protocol", "?")
+        variant = {"mqtt_tcp": f"qos{c.get('mqtt_qos', '?')}",
+                   "zmq_tcp": c.get("zmq_pattern", "?")}.get(proto)
+        if variant:  # distinguishes runs that differ only in transport mode
+            proto = f"{proto}({variant})"
+        return f"{proto}/{c.get('serializer','?')}/{c.get('compression','?')}"
 
 
 def _resolve_results_dir(results_dir: Path | None) -> Path:
