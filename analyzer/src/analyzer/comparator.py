@@ -5,7 +5,7 @@ from rich.table import Table
 
 from .results import RunResult
 
-_COMPARE_KEYS = ("message_rate_hz", "payload_size_bytes", "duration_s")
+_COMPARE_KEYS = ("message_rate_hz", "payload_format", "payload_file", "payload_size_bytes", "duration_s")
 _console = Console(stderr=True)
 
 

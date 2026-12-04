@@ -22,8 +22,19 @@ class RunResult:
         return self.summary is not None and (self.folder / "packets.csv").exists()
 
     def load_packets(self) -> pd.DataFrame:
+        """Measured packets only: warmup, CRC-failed and undecodable rows dropped.
+
+        Older CSVs without is_warmup/decode_ok columns are taken as-is for those filters.
+        """
         if self._packets is None:
-            self._packets = pd.read_csv(self.folder / "packets.csv")
+            df = pd.read_csv(self.folder / "packets.csv")
+            keep = pd.Series(True, index=df.index)
+            if "is_warmup" in df.columns:
+                keep &= df["is_warmup"] == 0
+            for col in ("crc_ok", "decode_ok"):
+                if col in df.columns:
+                    keep &= df[col] == 1
+            self._packets = df[keep].reset_index(drop=True)
         return self._packets
 
     @property

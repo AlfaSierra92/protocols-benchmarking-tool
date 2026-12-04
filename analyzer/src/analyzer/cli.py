@@ -75,9 +75,15 @@ def _subfolder_name(runs: list[RunResult]) -> str:
     ts = datetime.now().strftime("%Y%m%d_%H%M%S")
     c = runs[0].config
     hz = c.get("message_rate_hz", "?")
-    size = c.get("payload_size_bytes", "?")
     dur = c.get("duration_s", "?")
-    return f"{ts}_{hz}hz_{size}B_{dur}s"
+    return f"{ts}_{hz}hz_{_payload_label(c)}_{dur}s"
+
+
+def _payload_label(c: dict) -> str:
+    """payload_size_bytes only applies to random payloads; file payloads are named by file."""
+    if c.get("payload_file") and c.get("payload_format", "random") != "random":
+        return Path(c["payload_file"]).stem
+    return f"{c.get('payload_size_bytes', '?')}B"
 
 
 @click.command()
@@ -131,6 +137,6 @@ def main(results_dir: Path | None, out_dir: Path, list_only: bool) -> None:
     _console.print(f"\n[bold green]Done.[/bold green] {len(generated)} files → [underline]{session_dir}[/underline]")
     _console.print(
         f"  Common params: rate={c.get('message_rate_hz')} Hz  "
-        f"payload={c.get('payload_size_bytes')} B  "
+        f"payload={_payload_label(c)}  "
         f"duration={c.get('duration_s')} s"
     )

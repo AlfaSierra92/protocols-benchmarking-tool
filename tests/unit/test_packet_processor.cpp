@@ -38,7 +38,7 @@ InboundPacket make_pkt(uint64_t seq, int64_t rx_ns, int64_t e2e_us, uint8_t firs
 }
 
 struct Fixture {
-    BoundedBlockingQueue<InboundPacket> queue{64};
+    BoundedBlockingQueue<InboundPacket> queue{1024};
     PickySerializer ser;
     NoopCompressor  cmp;
     std::filesystem::path csv = std::filesystem::temp_directory_path() / "pbt_test_packets.csv";
@@ -85,4 +85,22 @@ TEST(PacketProcessor, Throughput) {
     auto r = f.run(std::move(pkts));
     EXPECT_NEAR(r.throughput_msgs_per_sec, 1000.0, 1e-6);
     EXPECT_NEAR(r.throughput_bytes_per_sec, 1000.0 * (sizeof(WireHeader) + 4), 1e-6);
+}
+
+// Every latency dimension gets percentiles in summary.json, not just e2e.
+TEST(PacketProcessor, PercentilesForAllDimensions) {
+    Fixture f;
+    std::vector<InboundPacket> pkts;
+    for (uint64_t i = 0; i < 100; ++i) {
+        auto p = make_pkt(i, 1'000'000 + static_cast<int64_t>(i) * 1'000'000, 10);
+        p.header.ts_created_ns    = 0;
+        p.header.ts_serialized_ns = static_cast<int64_t>(i + 1) * 1000;  // 1..100 µs
+        p.header.ts_compressed_ns = p.header.ts_serialized_ns;
+        pkts.push_back(std::move(p));
+    }
+    auto r = f.run(std::move(pkts));
+    EXPECT_NEAR(r.serialization.p50_us, 50.5, 1e-9);
+    EXPECT_NEAR(r.serialization.p99_us, 99.01, 1e-9);
+    EXPECT_NEAR(r.serialization.max_us, 100.0, 1e-9);
+    EXPECT_NEAR(r.e2e.p50_us, 10.0, 1e-9);
 }

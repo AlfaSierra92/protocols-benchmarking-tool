@@ -6,7 +6,6 @@ from typing import Callable
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
-import matplotlib.ticker as mticker
 import numpy as np
 import pandas as pd
 
@@ -14,7 +13,7 @@ from .results import RunResult
 
 _FIG_W, _FIG_H = 12, 7
 _DPI = 150
-_ALPHA_HIST = 0.6
+_ALPHA_HIST = 0.35
 _ALPHA_SCATTER = 0.25
 
 _LATENCY_DIMS = [
@@ -28,6 +27,10 @@ _LATENCY_DIMS = [
 
 _PERCENTILES = ("p50_us", "p95_us", "p99_us", "p999_us")
 _PERCENTILE_LABELS = ("p50", "p95", "p99", "p99.9")
+
+# Axis upper bound for latency plots: outliers beyond this quantile are counted, not drawn,
+# so one stall cannot squash the whole distribution into a single bin.
+_CLIP_Q = 0.999
 
 
 def _na_label(runs: list[RunResult], col: str) -> str | None:
@@ -43,6 +46,31 @@ def _na_label(runs: list[RunResult], col: str) -> str | None:
     if "compression" in col or "decompression" in col:
         return f"N/A (compression={cfg.get('compression', 'none')})"
     return "N/A"
+
+
+def _series(runs: list[RunResult], col: str) -> list[pd.Series]:
+    out = (run.load_packets()[col].dropna() for run in runs if col in run.load_packets().columns)
+    return [s for s in out if not s.empty]
+
+
+def _clip_hi(series: list[pd.Series]) -> float:
+    """_CLIP_Q quantile over all runs combined (robust axis upper bound)."""
+    return float(pd.concat(series).quantile(_CLIP_Q)) if series else 0.0
+
+
+def _note_clipped(ax: plt.Axes, series: list[pd.Series], hi: float) -> None:
+    n = sum(int((s > hi).sum()) for s in series)
+    if n:
+        ax.text(1.0, 1.005, f"{n} samples > {hi:.1f} µs (p{_CLIP_Q * 100:g}) not shown",
+                transform=ax.transAxes, ha="right", va="bottom", fontsize=8, color="gray")
+
+
+def _clip_y(ax: plt.Axes, series: list[pd.Series]) -> None:
+    hi = _clip_hi(series)
+    if hi > 0:
+        lo = min(0.0, float(min(s.min() for s in series)))
+        ax.set_ylim(lo, hi * 1.05)
+        _note_clipped(ax, series, hi * 1.05)
 
 
 def _elapsed_s(df: pd.DataFrame) -> pd.Series:
@@ -76,12 +104,18 @@ def _plot_hist(runs: list[RunResult], dim_key: str, col: str, title: str, out_di
         ax.text(0.5, 0.5, na, transform=ax.transAxes,
                 ha="center", va="center", fontsize=14, color="gray")
     else:
+        # Shared bins across runs so distributions are comparable bin-for-bin
+        series = _series(runs, col)
+        lo, hi = float(min(s.min() for s in series)), _clip_hi(series)
+        bins = np.linspace(lo, hi if hi > lo else lo + 1.0, 61)
         for run, color in zip(runs, colors):
             df = run.load_packets()
             if col not in df.columns:
                 continue
             data = df[col].dropna()
-            ax.hist(data, bins=60, alpha=_ALPHA_HIST, color=color, label=run.legend, edgecolor="none")
+            ax.hist(data, bins=bins, alpha=_ALPHA_HIST, color=color, label=run.legend,
+                    histtype="stepfilled", edgecolor=color, linewidth=1.2)
+        _note_clipped(ax, series, bins[-1])
 
     ax.set_xlabel(f"{title} (µs)")
     ax.set_ylabel("Count")
@@ -109,6 +143,7 @@ def _plot_scatter(runs: list[RunResult], dim_key: str, col: str, title: str, out
                 continue
             t = _elapsed_s(df)
             ax.scatter(t, df[col], s=4, alpha=_ALPHA_SCATTER, color=color, label=run.legend, linewidths=0)
+        _clip_y(ax, _series(runs, col))
 
     ax.set_xlabel("Elapsed time (s)")
     ax.set_ylabel(f"{title} (µs)")
@@ -136,16 +171,21 @@ def _plot_latency_summary(runs: list[RunResult], out_dir: Path) -> list[Path]:
     width = 0.8 / n_runs
 
     for ax, dim in zip(axes, dims):
+        any_data = False
         for i, (run, color) in enumerate(zip(runs, colors)):
             lat = (run.summary or {}).get("latency", {}).get(dim, {})
-            vals = [lat.get(p, 0.0) for p in _PERCENTILES]
+            vals = [lat.get(p) or 0.0 for p in _PERCENTILES]
+            any_data |= any(v != 0.0 for v in vals)
             offset = (i - (n_runs - 1) / 2) * width
-            bars = ax.bar(x + offset, vals, width, color=color, label=run.legend)
+            ax.bar(x + offset, vals, width, color=color, label=run.legend)
+        if not any_data:  # e.g. summaries from older tool versions (e2e-only percentiles)
+            ax.text(0.5, 0.5, "N/A", transform=ax.transAxes, ha="center", va="center",
+                    fontsize=12, color="gray")
+            ax.set_yticks([])
         ax.set_xticks(x)
         ax.set_xticklabels(_PERCENTILE_LABELS, fontsize=8)
         ax.set_title(dim, fontsize=9)
         ax.set_ylabel("µs")
-        ax.yaxis.set_major_formatter(mticker.FuncFormatter(lambda v, _: f"{v:.0f}"))
 
     handles = [plt.Rectangle((0, 0), 1, 1, color=colors[i]) for i in range(n_runs)]
     labels = [r.legend for r in runs]
@@ -157,20 +197,40 @@ def _plot_latency_summary(runs: list[RunResult], out_dir: Path) -> list[Path]:
 
 # ── Reliability + throughput bar chart ─────────────────────────────────────────
 
+def _fmt(v: float) -> str:
+    for div, suffix in ((1e9, "G"), (1e6, "M"), (1e3, "k")):
+        if abs(v) >= div:
+            return f"{v / div:.3g}{suffix}"
+    return f"{v:.3g}"
+
+
+def _receiver_drops(summary: dict) -> int:
+    """Packets lost at the receiver itself (queue overflow, UDP reassembly timeout, CRC, decode)."""
+    return sum(summary.get(k) or 0 for k in
+               ("overflow_count", "fragment_timeout_count", "crc_error_count", "decode_error_count"))
+
+
 def _plot_reliability_throughput(runs: list[RunResult], out_dir: Path) -> list[Path]:
-    metrics = [
-        ("out_of_order_count", "Out-of-Order Count", "packets"),
-        ("packet_loss_pct", "Packet Loss", "%"),
-        ("throughput_bytes_per_sec", "Throughput", "B/s"),
-        ("throughput_msgs_per_sec", "Throughput", "msg/s"),
+    metrics: list[tuple[Callable[[dict], float | None], str, str]] = [
+        (lambda s: s.get("packet_loss_pct"), "Packet Loss", "%"),
+        (lambda s: s.get("out_of_order_count"), "Out-of-Order", "packets"),
+        (lambda s: s.get("duplicate_count"), "Duplicates", "packets"),
+        (_receiver_drops, "Receiver Drops\n(overflow+frag+crc+decode)", "packets"),
+        (lambda s: s.get("throughput_bytes_per_sec"), "Throughput", "B/s"),
+        (lambda s: s.get("throughput_msgs_per_sec"), "Throughput", "msg/s"),
     ]
     colors = _colors(len(runs))
-    fig, axes = plt.subplots(1, 4, figsize=(_FIG_W, _FIG_H))
+    fig, axes = plt.subplots(1, len(metrics), figsize=(_FIG_W * 1.5, _FIG_H))
     x = np.arange(len(runs))
 
-    for ax, (key, title, unit) in zip(axes, metrics):
-        vals = [(run.summary or {}).get(key, 0.0) for run in runs]
-        bars = ax.bar(x, vals, color=colors[:len(runs)])
+    for ax, (get, title, unit) in zip(axes, metrics):
+        raw = [get(run.summary or {}) for run in runs]
+        vals = [np.nan if v is None else float(v) for v in raw]  # None: e.g. sentinel lost
+        bars = ax.bar(x, np.nan_to_num(vals), color=colors[:len(runs)])
+        ax.bar_label(bars, labels=["n/a" if np.isnan(v) else _fmt(v) for v in vals],
+                     fontsize=7, padding=2)
+        if not np.nansum(vals):
+            ax.set_ylim(0, 1)  # all zero: keep a sane axis instead of ±0.04
         ax.set_title(title, fontsize=9)
         ax.set_ylabel(unit, fontsize=8)
         ax.set_xticks(x)
@@ -195,6 +255,7 @@ def _plot_ts_e2e(runs: list[RunResult], out_dir: Path) -> list[Path]:
         med = y.rolling(win, min_periods=1, center=True).median()
         ax.plot(t, med, color=color, linewidth=1.5, label=run.legend)
     ax.set_xlabel("Elapsed time (s)")
+    _clip_y(ax, _series(runs, "e2e_delay_us"))
     ax.set_ylabel("End-to-End Delay (µs)")
     ax.set_title("End-to-End Delay over Time")
     ax.legend()
@@ -216,6 +277,7 @@ def _plot_ts_jitter(runs: list[RunResult], out_dir: Path) -> list[Path]:
         med = y.rolling(win, min_periods=1, center=True).median()
         ax.plot(t, med, color=color, linewidth=1.5, label=run.legend)
     ax.set_xlabel("Elapsed time (s)")
+    _clip_y(ax, _series(runs, "jitter_us"))
     ax.set_ylabel("Jitter (µs)")
     ax.set_title("Jitter over Time")
     ax.legend()
@@ -232,29 +294,25 @@ def _plot_ts_throughput(runs: list[RunResult], out_dir: Path) -> list[Path]:
 
     for run, color in zip(runs, colors):
         df = run.load_packets()
-        t_s = _elapsed_s(df).values
-        payload = df["payload_size_bytes"].values
-
-        # 1-second bins
-        t_min, t_max = t_s.min(), t_s.max()
-        if t_max <= t_min:
+        if df.empty:
             continue
-        bins = np.arange(t_min, t_max + 1.0, 1.0)
-        bin_idx = np.digitize(t_s, bins) - 1
-        n_bins = len(bins) - 1
-        bps = np.zeros(n_bins)
-        mps = np.zeros(n_bins)
-        for b in range(n_bins):
-            mask = bin_idx == b
-            bps[b] = payload[mask].sum()
-            mps[b] = mask.sum()
-        bin_centers = bins[:-1] + 0.5
+        # 1-second bins; a trailing bin covering < half a second is dropped (it would read as
+        # a throughput drop). Wire bytes, matching summary.json throughput_bytes_per_sec.
+        t_s = _elapsed_s(df).values
+        sec = np.floor(t_s).astype(np.int64)
+        n_bins = int(round(t_s.max()))
+        if n_bins < 1:
+            continue
+        full = sec < n_bins
+        mps = np.bincount(sec[full], minlength=n_bins)
+        bps = np.bincount(sec[full], weights=df["wire_size_bytes"].values[full], minlength=n_bins)
+        bin_centers = np.arange(n_bins) + 0.5
 
         ax1.plot(bin_centers, bps, color=color, linewidth=1.5, label=run.legend)
         ax2.plot(bin_centers, mps, color=color, linewidth=1.0, linestyle="--")
 
     ax1.set_xlabel("Elapsed time (s)")
-    ax1.set_ylabel("Throughput (B/s)")
+    ax1.set_ylabel("Throughput (wire B/s)")
     ax2.set_ylabel("Throughput (msg/s)")
     ax1.set_title("Throughput over Time (solid=B/s, dashed=msg/s)")
     ax1.legend(loc="upper left")
