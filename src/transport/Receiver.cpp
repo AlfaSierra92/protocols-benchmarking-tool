@@ -30,8 +30,8 @@ void Receiver::on_wire_bytes(std::span<const uint8_t> wire) {
     if (!parse_wire(wire, hdr, payload)) return;
 
     if (hdr.is_sentinel()) {
-        sentinel_received_      = true;
         msgs_sent_from_sentinel_ = hdr.sequence_id;
+        sentinel_received_.store(true, std::memory_order_release);
         return;
     }
 

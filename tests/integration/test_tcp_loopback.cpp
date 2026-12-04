@@ -48,3 +48,28 @@ TEST(TcpLoopback, SendReceive100) {
     while (auto pkt = queue.pop()) ++received;
     EXPECT_EQ(received, kMsgs);
 }
+
+// stop() must return promptly even with a client still connected (no hang on blocked accept/recv).
+TEST(TcpLoopback, StopWithOpenConnection) {
+    BenchmarkConfig cfg;
+    cfg.protocol = Protocol::Tcp;
+    cfg.host     = "127.0.0.1";
+    cfg.port     = 19704;
+
+    BoundedBlockingQueue<InboundPacket> queue(1024);
+    TcpReceiver receiver(cfg, queue);
+    ASSERT_TRUE(receiver.bind().has_value());
+    ASSERT_TRUE(receiver.start().has_value());
+
+    TcpSender sender(cfg, std::make_unique<RandomSource>(64),
+                     std::make_unique<NoneSerializer>(),
+                     std::make_unique<NoopCompressor>());
+    ASSERT_TRUE(sender.connect().has_value());
+    ASSERT_TRUE(sender.send(0).has_value());
+    std::this_thread::sleep_for(50ms);
+
+    const auto t0 = std::chrono::steady_clock::now();
+    receiver.stop();
+    EXPECT_LT(std::chrono::steady_clock::now() - t0, 1s);
+    sender.disconnect();
+}

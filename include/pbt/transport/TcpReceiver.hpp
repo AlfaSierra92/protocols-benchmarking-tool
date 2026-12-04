@@ -1,6 +1,7 @@
 #pragma once
 #include "Receiver.hpp"
 #include <thread>
+#include <vector>
 
 namespace pbt {
 
@@ -16,8 +17,9 @@ public:
 private:
     void accept_loop(std::stop_token st);
     void client_loop(int client_fd, std::stop_token st);
-    int          server_fd_{-1};
-    std::jthread accept_thread_;
+    int                       server_fd_{-1};
+    std::jthread              accept_thread_;
+    std::vector<std::jthread> clients_;  // owned by accept thread until it is joined
 };
 
 }  // namespace pbt

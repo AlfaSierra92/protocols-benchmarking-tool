@@ -24,7 +24,10 @@ public:
     [[nodiscard]] uint64_t overflow_count() const noexcept {
         return overflow_count_.load(std::memory_order_relaxed);
     }
-    [[nodiscard]] bool     sentinel_received() const noexcept { return sentinel_received_; }
+    [[nodiscard]] bool     sentinel_received() const noexcept {
+        return sentinel_received_.load(std::memory_order_acquire);
+    }
+    // Valid once sentinel_received() returned true (published by its release store).
     [[nodiscard]] uint64_t msgs_sent_from_sentinel() const noexcept {
         return msgs_sent_from_sentinel_;
     }
@@ -44,7 +47,7 @@ protected:
     BoundedBlockingQueue<InboundPacket>& queue_;
     NtpInfo                               ntp_info_{};
     std::atomic<uint64_t>               overflow_count_{0};
-    bool                                 sentinel_received_{false};
+    std::atomic<bool>                    sentinel_received_{false};
     uint64_t                             msgs_sent_from_sentinel_{0};
 };
 

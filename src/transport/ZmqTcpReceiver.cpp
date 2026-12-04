@@ -47,19 +47,13 @@ void ZmqTcpReceiver::recv_loop(std::stop_token st) {
     while (!st.stop_requested()) {
         zmq::message_t msg;
         if (!socket_.recv(msg, zmq::recv_flags::none)) continue;  // timeout
-        // For PUB/SUB: first frame is topic, second is wire data
-        if (config_.zmq_pattern == ZmqPattern::PubSub) {
-            if (socket_.get(zmq::sockopt::rcvmore)) {
-                zmq::message_t wire_msg;
-                if (socket_.recv(wire_msg, zmq::recv_flags::none)) {
-                    on_wire_bytes(std::span<const uint8_t>(
-                        static_cast<const uint8_t*>(wire_msg.data()), wire_msg.size()));
-                }
-            }
-        } else {
-            on_wire_bytes(std::span<const uint8_t>(
-                static_cast<const uint8_t*>(msg.data()), msg.size()));
-        }
+        // PUB/SUB with a topic is multipart [topic][wire] (mirrors ZmqTcpSender::do_send)
+        if (config_.zmq_pattern == ZmqPattern::PubSub && !config_.zmq_topic.empty()
+            && (!socket_.get(zmq::sockopt::rcvmore)
+                || !socket_.recv(msg, zmq::recv_flags::none)))
+            continue;
+        on_wire_bytes(std::span<const uint8_t>(
+            static_cast<const uint8_t*>(msg.data()), msg.size()));
     }
 }
 

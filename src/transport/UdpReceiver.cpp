@@ -1,4 +1,5 @@
 #include "pbt/transport/UdpReceiver.hpp"
+#include "SocketUtil.hpp"
 #include <arpa/inet.h>
 #include <cerrno>
 #include <cstring>
@@ -14,9 +15,7 @@ UdpReceiver::UdpReceiver(const BenchmarkConfig& cfg,
                          NtpInfo ntp_info)
     : Receiver(cfg, queue, ntp_info) {}
 
-UdpReceiver::~UdpReceiver() {
-    if (fd_ >= 0) { ::close(fd_); fd_ = -1; }
-}
+UdpReceiver::~UdpReceiver() { stop(); }
 
 std::expected<void, Error> UdpReceiver::bind() {
     fd_ = ::socket(AF_INET, SOCK_DGRAM, 0);
@@ -30,6 +29,7 @@ std::expected<void, Error> UdpReceiver::bind() {
     addr.sin_port        = htons(config_.port);
     if (::bind(fd_, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) != 0)
         return std::unexpected(Error{std::format("bind: {}", strerror(errno))});
+    detail::set_rcv_timeout(fd_);
     return {};
 }
 
@@ -38,8 +38,10 @@ std::expected<void, Error> UdpReceiver::start() {
     return {};
 }
 
+// Join before close: the recv thread uses fd_ until it observes the stop (≤ kStopPollMs).
 std::expected<void, Error> UdpReceiver::stop() {
     thread_.request_stop();
+    if (thread_.joinable()) thread_.join();
     if (fd_ >= 0) { ::close(fd_); fd_ = -1; }
     return {};
 }
@@ -47,8 +49,9 @@ std::expected<void, Error> UdpReceiver::stop() {
 void UdpReceiver::recv_loop(std::stop_token st) {
     constexpr std::size_t kBuf = 65536;
     Bytes buf(kBuf);
-    while (!st.stop_requested() && fd_ >= 0) {
-        ssize_t n = ::recv(fd_, buf.data(), buf.size(), 0);
+    while (!st.stop_requested()) {
+        const ssize_t n = ::recv(fd_, buf.data(), buf.size(), 0);
+        if (n < 0 && detail::recv_retryable(st)) continue;
         if (n <= 0) break;
         auto data = std::span<const uint8_t>(buf.data(), static_cast<std::size_t>(n));
         if (data.size() < sizeof(FragmentHeader)) continue;
