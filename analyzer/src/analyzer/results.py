@@ -37,15 +37,41 @@ class RunResult:
             self._packets = df[keep].reset_index(drop=True)
         return self._packets
 
-    @property
-    def legend(self) -> str:
-        c = self.config
-        proto = c.get("protocol", "?")
-        variant = {"mqtt_tcp": f"qos{c.get('mqtt_qos', '?')}",
-                   "zmq_tcp": c.get("zmq_pattern", "?")}.get(proto)
-        if variant:  # distinguishes runs that differ only in transport mode
-            proto = f"{proto}({variant})"
-        return f"{proto}/{c.get('serializer','?')}/{c.get('compression','?')}"
+
+_PROTOCOL_NAMES = {"tcp": "TCP", "udp": "UDP", "zmq_tcp": "ZMQ", "mqtt_tcp": "MQTT"}
+
+
+def _protocol_name(c: dict) -> str:
+    proto = c.get("protocol", "?")
+    name = _PROTOCOL_NAMES.get(proto, proto)
+    if proto == "mqtt_tcp":
+        return f"{name} QoS {c.get('mqtt_qos', '?')}"
+    if proto == "zmq_tcp":
+        return f"{name} {c.get('zmq_pattern', '?').replace('_', '/')}"
+    return name
+
+
+def payload_label(c: dict) -> str:
+    """payload_size_bytes only applies to random payloads; file payloads are named by file."""
+    if c.get("payload_file") and c.get("payload_format", "random") != "random":
+        return Path(c["payload_file"]).stem
+    return f"{c.get('payload_size_bytes', '?')} B"
+
+
+def describe(runs: list[RunResult]) -> tuple[list[str], str]:
+    """Per-run labels made only of the fields that differ across runs, plus a caption with the
+    fields every run shares (shown once per figure instead of repeated in every label)."""
+    rows = [(_protocol_name(r.config), f"serializer={r.config.get('serializer', '?')}",
+             f"compression={r.config.get('compression', '?')}") for r in runs]
+    varies = [len(set(col)) > 1 for col in zip(*rows)]
+    labels = [" · ".join(f for f, v in zip(row, varies) if v) for row in rows]
+    if len(set(labels)) < len(labels):  # identical configs: only the run tells them apart
+        labels = [" · ".join(filter(None, (lab, r.label))) for lab, r in zip(labels, runs)]
+    c = runs[0].config
+    common = [f for f, v in zip(rows[0], varies) if not v]
+    common += [f"{c.get('message_rate_hz', '?')} Hz", payload_label(c),
+               f"{c.get('duration_s', '?')} s", f"{len(runs)} runs"]
+    return labels, " · ".join(common)
 
 
 def _resolve_results_dir(results_dir: Path | None) -> Path:

@@ -10,8 +10,8 @@ from rich.progress import Progress, SpinnerColumn, BarColumn, TextColumn, TaskPr
 from rich.table import Table
 
 from .comparator import IncompatibleRunsError, validate
-from .plotter import generate_all
-from .results import RunResult, scan
+from .plotter import N_FIGURES, generate_all
+from .results import RunResult, payload_label, scan
 
 _console = Console()
 
@@ -76,14 +76,7 @@ def _subfolder_name(runs: list[RunResult]) -> str:
     c = runs[0].config
     hz = c.get("message_rate_hz", "?")
     dur = c.get("duration_s", "?")
-    return f"{ts}_{hz}hz_{_payload_label(c)}_{dur}s"
-
-
-def _payload_label(c: dict) -> str:
-    """payload_size_bytes only applies to random payloads; file payloads are named by file."""
-    if c.get("payload_file") and c.get("payload_format", "random") != "random":
-        return Path(c["payload_file"]).stem
-    return f"{c.get('payload_size_bytes', '?')}B"
+    return f"{ts}_{hz}hz_{payload_label(c).replace(' ', '')}_{dur}s"
 
 
 @click.command()
@@ -116,7 +109,6 @@ def main(results_dir: Path | None, out_dir: Path, list_only: bool) -> None:
     session_dir = out_dir / _subfolder_name(selected)
     session_dir.mkdir(parents=True, exist_ok=True)
 
-    total_figures = 17
     generated: list[Path] = []
 
     with Progress(
@@ -126,7 +118,7 @@ def main(results_dir: Path | None, out_dir: Path, list_only: bool) -> None:
         TaskProgressColumn(),
         console=_console,
     ) as progress:
-        task = progress.add_task("Generating figures...", total=total_figures)
+        task = progress.add_task("Generating figures...", total=N_FIGURES)
 
         def on_figure(name: str) -> None:
             progress.update(task, advance=1, description=f"[cyan]{name}[/cyan]")
@@ -137,6 +129,6 @@ def main(results_dir: Path | None, out_dir: Path, list_only: bool) -> None:
     _console.print(f"\n[bold green]Done.[/bold green] {len(generated)} files → [underline]{session_dir}[/underline]")
     _console.print(
         f"  Common params: rate={c.get('message_rate_hz')} Hz  "
-        f"payload={_payload_label(c)}  "
+        f"payload={payload_label(c)}  "
         f"duration={c.get('duration_s')} s"
     )

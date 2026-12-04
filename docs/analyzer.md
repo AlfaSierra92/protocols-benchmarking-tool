@@ -63,12 +63,11 @@ plots/20260625_143022_500hz_512B_10s/
 ├── scatter_deserialization.png / .pdf
 ├── latency_summary.png / .pdf
 ├── reliability_throughput.png / .pdf
-├── ts_e2e.png / .pdf
 ├── ts_jitter.png / .pdf
 └── ts_throughput.png / .pdf
 ```
 
-34 files total (17 figures × PNG + PDF).
+32 files total (16 figures × PNG + PDF).
 
 ## Plot Descriptions
 
@@ -76,8 +75,8 @@ plots/20260625_143022_500hz_512B_10s/
 
 | File | Source | Description |
 |------|--------|-------------|
-| `hist_{dim}` | `packets.csv` | Overlaid semi-transparent histograms (alpha 0.6); one distribution per run. Dimensions with all-zero values (e.g. `serialization` when `serializer=none`) are annotated as N/A. |
-| `scatter_{dim}` | `packets.csv` | Every packet plotted as a point: x = elapsed seconds from first received packet, y = latency µs. All points rendered (no downsampling). |
+| `hist_{dim}` | `packets.csv` | Overlaid step histograms, one outline per run, shared bins. Log-spaced bins/axis when values span > 2 decades. Dimensions with all-zero values (e.g. `serialization` when `serializer=none`) are annotated as N/A. |
+| `scatter_{dim}` | `packets.csv` | One panel per run (shared x/y axes): every packet as a point (x = elapsed seconds from first received packet) + rolling median (window = 5% of packet count). Log y-axis when values span > 2 decades. `scatter_e2e` is the end-to-end delay timeline. |
 
 Latency dimensions: `e2e`, `serialization`, `compression`, `transport`, `decompression`, `deserialization`.
 
@@ -85,22 +84,24 @@ Latency dimensions: `e2e`, `serialization`, `compression`, `transport`, `decompr
 
 | File | Source | Description |
 |------|--------|-------------|
-| `latency_summary` | `summary.json` | Grouped bar chart: p50 / p95 / p99 / p99.9 for each latency dimension, one group of bars per run. |
-| `reliability_throughput` | `summary.json` | 4-panel bar chart: `out_of_order_count`, `packet_loss_pct`, `throughput_bytes_per_sec`, `throughput_msgs_per_sec`. |
+| `latency_summary` | `summary.json` | Grouped bar chart: p50 / p95 / p99 / p99.9 for each latency dimension, one bar per run. Log y-axis per panel when values span > 2 decades. |
+| `reliability_throughput` | `summary.json` | 6-panel horizontal bar chart (runs on the shared y-axis): `packet_loss_pct`, `out_of_order_count`, `duplicate_count`, receiver drops (overflow + fragment timeout + CRC + decode errors), `throughput_bytes_per_sec`, `throughput_msgs_per_sec`. All-zero panels read "no events". |
 
 ### Time series plots
 
 | File | Source | Description |
 |------|--------|-------------|
-| `ts_e2e` | `packets.csv` | E2E delay (µs) vs elapsed time (s). Raw scatter (low alpha) + rolling median overlay (window = 5% of packet count). |
-| `ts_jitter` | `packets.csv` | Jitter (µs) vs elapsed time. Same scatter + rolling median style. |
-| `ts_throughput` | `packets.csv` | Throughput in 1-second bins. Twin y-axes: bytes/s (left, solid) and msg/s (right, dashed). |
+| `ts_jitter` | `packets.csv` | Jitter vs elapsed time, same per-run panel style as `scatter_{dim}`. |
+| `ts_throughput` | `packets.csv` | Messages/s in 1-second bins, one line per run (bytes/s is in `reliability_throughput`). |
 
 ### Visual conventions
 
 - Colors: `tab10` palette, one color per run.
-- Legend labels: `protocol/serializer/compression` (e.g. `tcp/none/none`).
-- Figure size: 12 × 7 inches, 150 DPI PNG + vector PDF.
+- Legend labels: only the fields that differ across the selected runs (e.g. `TCP`, `MQTT QoS 1`, `ZMQ push/pull`, `TCP · serializer=protobuf`); runs with identical configs are told apart by folder name.
+- Caption (legend heading): the fields every run shares, e.g. `serializer=none · compression=none · 50 Hz · 4000 B · 10 s · 5 runs`.
+- One legend per figure, below the plots.
+- Latency axes in readable units (`µs`, `ms`, `s`).
+- 150 DPI PNG + vector PDF.
 - All figures are saved only (no interactive window).
 
 ## Comparability Rules
