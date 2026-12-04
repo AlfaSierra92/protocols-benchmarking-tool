@@ -80,14 +80,16 @@ set(WITH_PERF_TOOL         OFF CACHE BOOL "" FORCE)
 FetchContent_Declare(cppzmq
   GIT_REPOSITORY https://github.com/zeromq/cppzmq.git
   GIT_TAG        v4.10.0
-  GIT_SHALLOW    TRUE)
+  GIT_SHALLOW    TRUE
+  SYSTEM)  # third-party headers: no warnings in our targets
 set(CPPZMQ_BUILD_TESTS OFF CACHE BOOL "" FORCE)
 
 # paho-mqtt-cpp with bundled paho-mqtt-c (avoids find_package(eclipse-paho-mqtt-c))
 FetchContent_Declare(paho-mqtt-cpp
   GIT_REPOSITORY https://github.com/eclipse/paho.mqtt.cpp.git
   GIT_TAG        v1.4.0
-  GIT_SHALLOW    TRUE)
+  GIT_SHALLOW    TRUE
+  SYSTEM)  # third-party headers: no warnings in our targets
 set(PAHO_BUILD_SHARED        OFF CACHE BOOL "" FORCE)
 set(PAHO_BUILD_STATIC        ON  CACHE BOOL "" FORCE)
 set(PAHO_BUILD_DOCUMENTATION OFF CACHE BOOL "" FORCE)
@@ -111,6 +113,34 @@ FetchContent_MakeAvailable(
   libzmq
   cppzmq
   paho-mqtt-cpp)
+
+# Abseil (bundled by protobuf) gives its HW-AES targets "-Xarch_x86_64 -maes/-msse4.1" on every
+# Apple build; Apple clang >= 17 rejects those flags when no x86_64 slice is built
+# ("unsupported option '-msse4.1' for target arm64"). Drop the x86_64-only pairs for arm64-only
+# macOS builds; Intel and universal builds keep them.
+set(_pbt_osx_archs "${CMAKE_OSX_ARCHITECTURES}")
+if(NOT _pbt_osx_archs)
+  set(_pbt_osx_archs "${CMAKE_SYSTEM_PROCESSOR}")
+endif()
+if(APPLE AND NOT "x86_64" IN_LIST _pbt_osx_archs)
+  foreach(_t absl_random_internal_randen_hwaes absl_random_internal_randen_hwaes_impl)
+    if(TARGET ${_t})
+      get_target_property(_opts ${_t} COMPILE_OPTIONS)
+      set(_kept "")
+      set(_skip FALSE)
+      foreach(_o IN LISTS _opts)
+        if(_skip)
+          set(_skip FALSE)
+        elseif(_o STREQUAL "-Xarch_x86_64")
+          set(_skip TRUE)
+        else()
+          list(APPEND _kept "${_o}")
+        endif()
+      endforeach()
+      set_property(TARGET ${_t} PROPERTY COMPILE_OPTIONS "${_kept}")
+    endif()
+  endforeach()
+endif()
 
 # tinycbor — no CMakeLists.txt upstream; inject our wrapper
 FetchContent_Declare(tinycbor

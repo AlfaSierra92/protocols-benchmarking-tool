@@ -21,7 +21,7 @@ include(${protobuf_SOURCE_DIR}/cmake/protobuf-generate.cmake)
 
 # Protobuf code generation
 add_library(pbt_proto STATIC)
-target_include_directories(pbt_proto PUBLIC
+target_include_directories(pbt_proto SYSTEM PUBLIC
     ${CMAKE_CURRENT_BINARY_DIR}
     ${CMAKE_CURRENT_BINARY_DIR}/proto
     ${protobuf_SOURCE_DIR}/src)

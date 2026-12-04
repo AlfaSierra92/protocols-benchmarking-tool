@@ -67,16 +67,24 @@ CborSerializer::serialize(std::span<const uint8_t> payload) {
 // Decode CBOR to JSON string bytes
 static nlohmann::json decode_value(CborValue* it);
 
+// Malformed input (e.g. non-text map key, truncated string) throws; caught in deserialize().
+static std::string copy_text(CborValue* it, CborValue* next) {
+    size_t len = 0;
+    if (!cbor_value_is_text_string(it) || cbor_value_get_string_length(it, &len) != CborNoError)
+        throw std::runtime_error("CBOR: expected text string");
+    std::string s(len, '\0');
+    if (cbor_value_copy_text_string(it, s.data(), &len, next) != CborNoError)
+        throw std::runtime_error("CBOR: text string copy failed");
+    s.resize(len);
+    return s;
+}
+
 static nlohmann::json decode_object(CborValue* map) {
     nlohmann::json obj = nlohmann::json::object();
     CborValue elem;
     cbor_value_enter_container(map, &elem);
     while (!cbor_value_at_end(&elem)) {
-        size_t len;
-        cbor_value_get_string_length(&elem, &len);
-        std::string key(len, '\0');
-        cbor_value_copy_text_string(&elem, key.data(), &len, &elem);
-        key.resize(len);
+        std::string key = copy_text(&elem, &elem);
         obj[key] = decode_value(&elem);
         cbor_value_advance(&elem);
     }
@@ -109,13 +117,7 @@ static nlohmann::json decode_value(CborValue* it) {
         case CborDoubleType: {
             double d; cbor_value_get_double(it, &d); return d;
         }
-        case CborTextStringType: {
-            size_t len; cbor_value_get_string_length(it, &len);
-            std::string s(len, '\0');
-            cbor_value_copy_text_string(it, s.data(), &len, nullptr);
-            s.resize(len);
-            return s;
-        }
+        case CborTextStringType: return copy_text(it, nullptr);
         case CborMapType:   return decode_object(it);
         case CborArrayType: return decode_array(it);
         default:            return nullptr;

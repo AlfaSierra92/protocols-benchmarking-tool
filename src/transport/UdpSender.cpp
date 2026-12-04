@@ -3,8 +3,10 @@
 #include "pbt/payload/PayloadSource.hpp"
 #include "pbt/serialization/Serializer.hpp"
 #include "pbt/compression/Compressor.hpp"
+#include <algorithm>
 #include <arpa/inet.h>
 #include <cerrno>
+#include <cstdint>
 #include <cstring>
 #include <format>
 #include <netdb.h>
