@@ -153,6 +153,7 @@ nlohmann::json BenchmarkConfig::to_json() const {
     j["warmup_s"]                 = warmup_s;
     j["mqtt_topic"]               = mqtt_topic;
     j["mqtt_qos"]                 = to_string(mqtt_qos);
+    j["mqtt_tcp_nodelay"]         = mqtt_tcp_nodelay;
     j["zmq_pattern"]              = to_string(zmq_pattern);
     j["zmq_topic"]                = zmq_topic;
     j["receiver_timeout_extra_s"] = receiver_timeout_extra_s;
@@ -183,6 +184,7 @@ std::expected<BenchmarkConfig, Error> BenchmarkConfig::from_json(const nlohmann:
         if (j.contains("mqtt_topic"))       c.mqtt_topic       = j["mqtt_topic"];
         if (j.contains("mqtt_qos"))
             c.mqtt_qos = qos_from_string(j["mqtt_qos"].get<std::string>());
+        if (j.contains("mqtt_tcp_nodelay")) c.mqtt_tcp_nodelay = j["mqtt_tcp_nodelay"];
         if (j.contains("zmq_pattern"))
             c.zmq_pattern = zmqpattern_from_string(j["zmq_pattern"].get<std::string>());
         if (j.contains("zmq_topic"))              c.zmq_topic              = j["zmq_topic"];

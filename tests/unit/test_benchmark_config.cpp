@@ -11,6 +11,7 @@ TEST(BenchmarkConfig, RoundTrip) {
     cfg.host        = "192.168.1.1";
     cfg.port        = 5000;
     cfg.duration_s  = 60;
+    cfg.mqtt_tcp_nodelay = true;
     cfg.metadata["env"] = "lab";
 
     auto j   = cfg.to_json();
@@ -22,7 +23,15 @@ TEST(BenchmarkConfig, RoundTrip) {
     EXPECT_EQ(res->host,        cfg.host);
     EXPECT_EQ(res->port,        cfg.port);
     EXPECT_EQ(res->duration_s,  cfg.duration_s);
+    EXPECT_EQ(res->mqtt_tcp_nodelay, cfg.mqtt_tcp_nodelay);
     EXPECT_EQ(res->metadata,    cfg.metadata);
+}
+
+// Configs written before mqtt_tcp_nodelay existed keep paho's default (Nagle on).
+TEST(BenchmarkConfig, MqttTcpNoDelayDefaultsOff) {
+    auto res = BenchmarkConfig::from_json(nlohmann::json{{"protocol", "mqtt_tcp"}});
+    ASSERT_TRUE(res.has_value()) << res.error().message;
+    EXPECT_FALSE(res->mqtt_tcp_nodelay);
 }
 
 TEST(BenchmarkConfig, CborBinaryRejected) {

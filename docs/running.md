@@ -121,6 +121,20 @@ Requires a running MQTT broker (e.g. `mosquitto -p 1883`).
   --run-id test05
 ```
 
+### MQTT and Nagle
+
+Small MQTT messages can wait for Nagle's algorithm on **both** TCP hops (sender → broker →
+receiver): with paho and stock Mosquitto it is on for both, unlike the `tcp` transport and ZMQ,
+which disable it. Measured on loopback with 1 ms delay / 2 % loss, 50 Hz, 4000 B, QoS 0: e2e
+p50 47 ms with both on, ~3 ms with both off. To benchmark MQTT itself rather than Nagle:
+
+- client side: `--mqtt-tcp-nodelay 1` (or `"mqtt_tcp_nodelay": true`) on sender **and** receiver
+- broker side: `set_tcp_nodelay true` in `mosquitto.conf`
+
+`mqtt_tcp_nodelay` is recorded in each run's `config.json`; the analyzer labels such runs
+`MQTT QoS n nodelay`. paho has no API for socket options: the switch comes from
+`cmake/patches/paho_tcp_nodelay.patch`, applied automatically at configure time.
+
 ---
 
 ## Example 6 — Using a Run Config file (recommended for repeated runs)
@@ -183,6 +197,8 @@ Timing:
 Protocol-specific:
   --mqtt-topic <topic>
   --mqtt-qos 0|1|2
+  --mqtt-tcp-nodelay 0|1   Disable Nagle on the MQTT client socket (default 0 = paho's own
+                           behavior; see "MQTT and Nagle" below)
   --zmq-pattern push_pull|pub_sub
   --zmq-topic <prefix>     ZMQ PUB/SUB topic prefix (empty = subscribe-all)
   --zstd-dict <path>       Pre-trained Zstd dictionary file (both sides need it)

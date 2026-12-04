@@ -27,6 +27,7 @@ struct BenchmarkConfig {
 
     std::string mqtt_topic{"pbt/bench"};
     QoS         mqtt_qos{QoS::AtMostOnce};
+    bool        mqtt_tcp_nodelay{false};  // Nagle off on the MQTT client socket (paho default: on)
     ZmqPattern  zmq_pattern{ZmqPattern::PushPull};
     std::string zmq_topic;
 

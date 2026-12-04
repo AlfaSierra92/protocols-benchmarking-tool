@@ -44,8 +44,8 @@ _PROTOCOL_NAMES = {"tcp": "TCP", "udp": "UDP", "zmq_tcp": "ZMQ", "mqtt_tcp": "MQ
 def _protocol_name(c: dict) -> str:
     proto = c.get("protocol", "?")
     name = _PROTOCOL_NAMES.get(proto, proto)
-    if proto == "mqtt_tcp":
-        return f"{name} QoS {c.get('mqtt_qos', '?')}"
+    if proto == "mqtt_tcp":  # nodelay: client socket without Nagle (mqtt_tcp_nodelay)
+        return f"{name} QoS {c.get('mqtt_qos', '?')}" + (" nodelay" if c.get("mqtt_tcp_nodelay") else "")
     if proto == "zmq_tcp":
         return f"{name} {c.get('zmq_pattern', '?').replace('_', '/')}"
     return name

@@ -7,11 +7,18 @@
 #include "pbt/compression/NoopCompressor.hpp"
 #include "pbt/transport/MqttTcpSender.hpp"
 #include "pbt/transport/MqttTcpReceiver.hpp"
+#include <arpa/inet.h>
+#include <netinet/in.h>
+#include <netinet/tcp.h>
+#include <sys/resource.h>
+#include <sys/socket.h>
+#include <algorithm>
 #include <chrono>
 #include <cstdlib>
 #include <optional>
 #include <string>
 #include <thread>
+#include <vector>
 
 using namespace pbt;
 using namespace std::chrono_literals;
@@ -51,6 +58,26 @@ private:
     const char*                name_;
     std::optional<std::string> old_;
 };
+
+// TCP_NODELAY of every socket in this process connected to the broker port.
+std::vector<int> nodelay_of_sockets_to(uint16_t port) {
+    rlimit lim{};
+    ::getrlimit(RLIMIT_NOFILE, &lim);
+    std::vector<int> out;
+    for (int fd = 0; fd < static_cast<int>(std::min<rlim_t>(lim.rlim_cur, 4096)); ++fd) {
+        sockaddr_storage peer{};
+        socklen_t len = sizeof(peer);
+        if (::getpeername(fd, reinterpret_cast<sockaddr*>(&peer), &len) != 0) continue;
+        const auto peer_port = peer.ss_family == AF_INET6
+            ? reinterpret_cast<sockaddr_in6*>(&peer)->sin6_port
+            : reinterpret_cast<sockaddr_in*>(&peer)->sin_port;
+        if (ntohs(peer_port) != port) continue;
+        int v = 0;
+        socklen_t vlen = sizeof(v);
+        if (::getsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &v, &vlen) == 0) out.push_back(v != 0);
+    }
+    return out;
+}
 
 }  // namespace
 
@@ -94,6 +121,21 @@ TEST_P(MqttQos, DeliversAllAndSentinel) {
 INSTANTIATE_TEST_SUITE_P(AllQos, MqttQos,
                          ::testing::Values(QoS::AtMostOnce, QoS::AtLeastOnce, QoS::ExactlyOnce),
                          [](const auto& info) { return "QoS" + to_string(info.param); });
+
+// mqtt_tcp_nodelay reaches the socket paho opens (cmake/patches/paho_tcp_nodelay.patch).
+TEST(MqttTcpNoDelay, AppliedToClientSocket) {
+    auto cfg = broker_cfg("MQTT_PORT");
+    if (!cfg) GTEST_SKIP() << "MQTT_HOST/MQTT_PORT not set";
+    for (bool on : {false, true}) {
+        cfg->mqtt_tcp_nodelay = on;
+        auto sender = make_sender(*cfg);
+        ASSERT_TRUE(sender.connect().has_value());
+        const auto socks = nodelay_of_sockets_to(cfg->port);
+        sender.disconnect();
+        ASSERT_EQ(socks.size(), 1u);
+        EXPECT_EQ(socks[0], on ? 1 : 0) << "mqtt_tcp_nodelay=" << on;
+    }
+}
 
 // Credentials are read from MQTT_USER / MQTT_PASSWORD at connect time.
 TEST(MqttAuth, CredentialsFromEnv) {

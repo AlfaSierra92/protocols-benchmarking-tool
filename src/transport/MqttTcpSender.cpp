@@ -17,7 +17,7 @@ MqttTcpSender::MqttTcpSender(const BenchmarkConfig& cfg,
 
 std::expected<void, Error> MqttTcpSender::connect() {
     try {
-        client_.connect(detail::mqtt_connect_options())->wait();
+        client_.connect(detail::mqtt_connect_options(config_))->wait();
         return {};
     } catch (const mqtt::exception& e) {
         return std::unexpected(Error{e.what()});

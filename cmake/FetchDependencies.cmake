@@ -84,11 +84,16 @@ FetchContent_Declare(cppzmq
   SYSTEM)  # third-party headers: no warnings in our targets
 set(CPPZMQ_BUILD_TESTS OFF CACHE BOOL "" FORCE)
 
-# paho-mqtt-cpp with bundled paho-mqtt-c (avoids find_package(eclipse-paho-mqtt-c))
+# paho-mqtt-cpp with bundled paho-mqtt-c (avoids find_package(eclipse-paho-mqtt-c)).
+# Patch: paho has no API for socket options; adds Socket_setTcpNoDelay() (opt-in TCP_NODELAY,
+# config mqtt_tcp_nodelay).
 FetchContent_Declare(paho-mqtt-cpp
   GIT_REPOSITORY https://github.com/eclipse/paho.mqtt.cpp.git
   GIT_TAG        v1.4.0
   GIT_SHALLOW    TRUE
+  PATCH_COMMAND  ${CMAKE_COMMAND} -DREPO=externals/paho-mqtt-c
+                 -DPATCH=${CMAKE_SOURCE_DIR}/cmake/patches/paho_tcp_nodelay.patch
+                 -P ${CMAKE_SOURCE_DIR}/cmake/ApplyPatch.cmake
   SYSTEM)  # third-party headers: no warnings in our targets
 set(PAHO_BUILD_SHARED        OFF CACHE BOOL "" FORCE)
 set(PAHO_BUILD_STATIC        ON  CACHE BOOL "" FORCE)

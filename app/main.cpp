@@ -80,6 +80,8 @@ Options:
   --warmup <s>                   Warmup duration
   --mqtt-topic <topic>
   --mqtt-qos 0|1|2
+  --mqtt-tcp-nodelay 0|1          Disable Nagle on the MQTT client socket (default 0,
+                                 paho's own behavior); broker side: set_tcp_nodelay
   --zmq-pattern push_pull|pub_sub
   --zmq-topic <prefix>
   --zstd-dict <path>
@@ -100,6 +102,11 @@ static std::pair<std::string, std::string> parse_kv(const std::string& s) {
     auto pos = s.find('=');
     if (pos == std::string::npos) die("--meta requires key=value format");
     return {s.substr(0, pos), s.substr(pos + 1)};
+}
+
+static bool parse_bool01(const std::string& s, std::string_view flag) {
+    if (s != "0" && s != "1") die(std::format("{} expects 0 or 1", flag));
+    return s == "1";
 }
 
 static int run(int argc, char* argv[]) {
@@ -129,6 +136,7 @@ static int run(int argc, char* argv[]) {
     bool has_warmup      = false;
     bool has_mqtt_topic  = false;
     bool has_mqtt_qos    = false;
+    bool has_mqtt_nodelay = false;
     bool has_zmq_pattern = false;
     bool has_zmq_topic   = false;
     bool has_zstd_dict   = false;
@@ -160,6 +168,7 @@ static int run(int argc, char* argv[]) {
         else if (arg == "--warmup")             { has_warmup      = true; cfg.warmup_s    = static_cast<uint32_t>(std::stoi(next())); }
         else if (arg == "--mqtt-topic")         { has_mqtt_topic  = true; cfg.mqtt_topic  = next(); }
         else if (arg == "--mqtt-qos")           { has_mqtt_qos    = true; cfg.mqtt_qos    = qos_from_string(next()); }
+        else if (arg == "--mqtt-tcp-nodelay")   { has_mqtt_nodelay = true; cfg.mqtt_tcp_nodelay = parse_bool01(next(), arg); }
         else if (arg == "--zmq-pattern")        { has_zmq_pattern = true; cfg.zmq_pattern = zmqpattern_from_string(next()); }
         else if (arg == "--zmq-topic")          { has_zmq_topic   = true; cfg.zmq_topic   = next(); }
         else if (arg == "--zstd-dict")          { has_zstd_dict   = true; cfg.zstd_dict_path = next(); }
@@ -191,6 +200,7 @@ static int run(int argc, char* argv[]) {
         if (has_warmup)      file_cfg.warmup_s     = cfg.warmup_s;
         if (has_mqtt_topic)  file_cfg.mqtt_topic   = cfg.mqtt_topic;
         if (has_mqtt_qos)    file_cfg.mqtt_qos     = cfg.mqtt_qos;
+        if (has_mqtt_nodelay) file_cfg.mqtt_tcp_nodelay = cfg.mqtt_tcp_nodelay;
         if (has_zmq_pattern) file_cfg.zmq_pattern  = cfg.zmq_pattern;
         if (has_zmq_topic)   file_cfg.zmq_topic    = cfg.zmq_topic;
         if (has_zstd_dict)   file_cfg.zstd_dict_path = cfg.zstd_dict_path;

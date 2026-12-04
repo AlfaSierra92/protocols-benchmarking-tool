@@ -17,7 +17,7 @@ std::expected<void, Error> MqttTcpReceiver::bind() {
 
 std::expected<void, Error> MqttTcpReceiver::start() {
     try {
-        client_.connect(detail::mqtt_connect_options())->wait();
+        client_.connect(detail::mqtt_connect_options(config_))->wait();
         client_.subscribe(config_.mqtt_topic,
                            static_cast<int>(config_.mqtt_qos))->wait();
         return {};

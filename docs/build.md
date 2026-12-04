@@ -60,6 +60,10 @@ The output binary is `build/app/pb-tool` (or `build-arm/app/pb-tool` for cross-c
 ctest --test-dir build --output-on-failure
 ```
 
+Build note: paho-mqtt-c is patched at configure time (`cmake/patches/paho_tcp_nodelay.patch`,
+applied by `cmake/ApplyPatch.cmake`, idempotent) to add the opt-in `mqtt_tcp_nodelay` switch.
+A build directory configured before the patch existed picks it up on the next `cmake -B build`.
+
 MQTT integration tests require a running broker; without `MQTT_HOST`/`MQTT_PORT` they are
 skipped. A throwaway Mosquitto (Docker) is enough:
 
