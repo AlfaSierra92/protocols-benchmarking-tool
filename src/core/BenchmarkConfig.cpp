@@ -1,4 +1,5 @@
 #include "pbt/core/BenchmarkConfig.hpp"
+#include "pbt/core/FragmentHeader.hpp"
 #include "pbt/core/WireHeader.hpp"
 #include <fstream>
 #include <format>
@@ -7,19 +8,19 @@
 namespace pbt {
 
 std::expected<void, Error> BenchmarkConfig::validate() const {
-    if (serializer == SerFmt::Cbor &&
-        payload_format != PayloadFmt::Json &&
-        payload_format != PayloadFmt::Yaml &&
-        payload_format != PayloadFmt::Kv) {
-        return std::unexpected(Error{
-            "CBOR serializer requires json, yaml, or kv payload format"});
-    }
+    // CborSerializer parses its input as JSON; yaml/kv records are not JSON text
+    if (serializer == SerFmt::Cbor && payload_format != PayloadFmt::Json)
+        return std::unexpected(Error{"CBOR serializer requires json payload format"});
     if (port == 0)
         return std::unexpected(Error{"port must be > 0"});
     if (duration_s == 0)
         return std::unexpected(Error{"duration must be > 0"});
-    if (udp_mtu < sizeof(WireHeader) + 24 + 1)
-        return std::unexpected(Error{"udp_mtu too small"});
+    if (udp_mtu < sizeof(WireHeader) + sizeof(FragmentHeader) + 1 || udp_mtu > kMaxUdpDatagram)
+        return std::unexpected(Error{std::format("udp_mtu must be in [{}, {}]",
+            sizeof(WireHeader) + sizeof(FragmentHeader) + 1, kMaxUdpDatagram)});
+    if (payload_size_bytes > kMaxWireSize - sizeof(WireHeader))
+        return std::unexpected(Error{std::format("payload_size_bytes must be <= {}",
+            kMaxWireSize - sizeof(WireHeader))});
     return {};
 }
 

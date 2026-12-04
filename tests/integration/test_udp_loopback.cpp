@@ -91,3 +91,21 @@ TEST(UdpLoopback, DatagramsNeverExceedMtu) {
     }
     ::close(rx);
 }
+
+// ntp_disabled flag follows NtpInfo::disabled, not offset == 0.
+TEST(UdpLoopback, NtpDisabledFlagExplicit) {
+    BenchmarkConfig cfg;
+    cfg.protocol = Protocol::Udp;
+    cfg.host     = "127.0.0.1";
+    cfg.port     = 19705;
+    for (bool disabled : {true, false}) {
+        UdpSender sender(cfg, std::make_unique<RandomSource>(16),
+                         std::make_unique<NoneSerializer>(),
+                         std::make_unique<NoopCompressor>(),
+                         NtpInfo{0, 0, disabled});
+        ASSERT_TRUE(sender.connect().has_value());
+        auto h = sender.send(0);
+        ASSERT_TRUE(h.has_value());
+        EXPECT_EQ(h->is_ntp_disabled(), disabled);
+    }
+}

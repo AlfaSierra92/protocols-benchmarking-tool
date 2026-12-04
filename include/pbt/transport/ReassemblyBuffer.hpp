@@ -16,8 +16,8 @@ public:
     explicit ReassemblyBuffer(
         std::chrono::milliseconds expiry_ms = std::chrono::milliseconds{500});
 
-    // Insert fragment; calls cb when message fully reassembled. Returns expired count.
-    std::size_t insert(const FragmentHeader& fhdr, std::span<const uint8_t> data,
+    // Insert fragment; calls cb when message fully reassembled (expired slots swept then).
+    void insert(const FragmentHeader& fhdr, std::span<const uint8_t> data,
                        const ReassembledCallback& cb);
 
     [[nodiscard]] std::size_t timeout_count() const noexcept { return timeout_count_; }

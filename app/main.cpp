@@ -28,7 +28,7 @@
 using namespace pbt;
 using namespace std::chrono_literals;
 
-static void die(const std::string& msg) {
+[[noreturn]] static void die(const std::string& msg) {
     std::cerr << "[ERROR] " << msg << '\n';
     std::exit(1);
 }
@@ -57,7 +57,7 @@ static bool is_loopback_host(const std::string& host) {
     return loopback;
 }
 
-static void usage() {
+[[noreturn]] static void usage() {
     std::cerr << R"(pb-tool — Protocol Benchmarking Tool
 
 Usage:
@@ -102,7 +102,7 @@ static std::pair<std::string, std::string> parse_kv(const std::string& s) {
     return {s.substr(0, pos), s.substr(pos + 1)};
 }
 
-int main(int argc, char* argv[]) {
+static int run(int argc, char* argv[]) {
     if (argc < 2) usage();
 
     std::string mode;
@@ -207,16 +207,15 @@ int main(int argc, char* argv[]) {
     // let two independent SNTP queries inject sync noise that can dominate — even invert the
     // sign of — a loopback transit delay that's only tens to hundreds of microseconds (opt-in,
     // off by default; see docs/ntp-sync.md).
-    int64_t ntp_offset_ns      = 0;
-    int64_t ntp_uncertainty_ns = 0;
+    NtpInfo ntp_info;  // default: disabled, offset 0
     std::string ntp_server_used;
     const bool sender_loopback = ntp_skip_loopback
                                && mode == "sender" && is_loopback_host(cfg.host);
 
     if (no_ntp) {
-        // ntp_offset_ns stays 0 — WireHeader::is_ntp_disabled() picks this up automatically.
+        // stays disabled — sender sets WireHeader ntp_disabled flag
     } else if (const char* offset_env = std::getenv("PBT_NTP_OFFSET_NS")) {
-        ntp_offset_ns = std::stoll(offset_env);  // manual override, asserted accurate
+        ntp_info = {std::stoll(offset_env), 0, /*disabled=*/false};  // manual override, asserted accurate
     } else if (sender_loopback) {
         std::cerr << std::format(
             "[NTP] loopback target detected (--host {}) — same clock as receiver, "
@@ -248,15 +247,13 @@ int main(int argc, char* argv[]) {
             }
         }
         if (!res) die(std::format("NTP failed: {}\nUse --no-ntp to skip.", res.error().message));
-        ntp_offset_ns      = res->offset_ns;
-        ntp_uncertainty_ns = res->uncertainty_ns;
-        ntp_server_used    = server;
+        ntp_info        = *res;
+        ntp_server_used = server;
         std::cerr << std::format(
             "[NTP] server={} offset={:.3f} ms uncertainty=+/-{:.1f} us\n",
-            server, static_cast<double>(ntp_offset_ns) / 1e6,
-            static_cast<double>(ntp_uncertainty_ns) / 1000.0);
+            server, static_cast<double>(ntp_info.offset_ns) / 1e6,
+            static_cast<double>(ntp_info.uncertainty_ns) / 1000.0);
     }
-    const NtpInfo ntp_info{ntp_offset_ns, ntp_uncertainty_ns};
 
     DataManager dm = DataManager::from_env(run_id, cfg);
     if (auto r = dm.init(run_id, cfg); !r) die(r.error().message);
@@ -275,7 +272,7 @@ int main(int argc, char* argv[]) {
 
         std::unique_ptr<CsvSenderWriter> sw;
         if (log_sender) {
-            sw = std::make_unique<CsvSenderWriter>(dm.output_dir() / "sender_log.csv");
+            sw = std::make_unique<CsvSenderWriter>(dm.output_dir() / "sender_log.csv", run_id);
         }
 
         const bool burst = (cfg.message_rate_hz == 0);
@@ -398,4 +395,13 @@ int main(int argc, char* argv[]) {
     }
 
     die(std::format("Unknown --mode: {}. Must be 'sender' or 'receiver'.", mode));
+}
+
+// Invalid CLI numbers/enums (std::stoi, *_from_string) and resource ctors (zstd dict, CSV) throw.
+int main(int argc, char* argv[]) {
+    try {
+        return run(argc, argv);
+    } catch (const std::exception& e) {
+        die(e.what());
+    }
 }

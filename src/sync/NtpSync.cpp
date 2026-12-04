@@ -105,7 +105,7 @@ NtpSync::query(const std::string& server, int samples,
     if (!have_best)
         return std::unexpected(Error{std::format(
             "NTP: all {} samples failed for {}", samples, server)});
-    return NtpInfo{best_offset_ns, best_rtt_ns / 2};
+    return NtpInfo{best_offset_ns, best_rtt_ns / 2, /*disabled=*/false};
 }
 
 }  // namespace pbt

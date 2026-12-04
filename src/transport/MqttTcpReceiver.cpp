@@ -1,4 +1,5 @@
 #include "pbt/transport/MqttTcpReceiver.hpp"
+#include "MqttUtil.hpp"
 #include <format>
 
 namespace pbt {
@@ -7,7 +8,7 @@ MqttTcpReceiver::MqttTcpReceiver(const BenchmarkConfig& cfg,
                                    BoundedBlockingQueue<InboundPacket>& queue,
                                    NtpInfo ntp_info)
     : Receiver(cfg, queue, ntp_info)
-    , client_(std::format("tcp://{}:{}", cfg.host, cfg.port), "pbt-receiver") {}
+    , client_(std::format("tcp://{}:{}", cfg.host, cfg.port), detail::mqtt_client_id("receiver")) {}
 
 std::expected<void, Error> MqttTcpReceiver::bind() {
     client_.set_callback(*this);
@@ -16,9 +17,7 @@ std::expected<void, Error> MqttTcpReceiver::bind() {
 
 std::expected<void, Error> MqttTcpReceiver::start() {
     try {
-        mqtt::connect_options opts;
-        opts.set_clean_session(true);
-        client_.connect(opts)->wait();
+        client_.connect(detail::mqtt_connect_options())->wait();
         client_.subscribe(config_.mqtt_topic,
                            static_cast<int>(config_.mqtt_qos))->wait();
         return {};

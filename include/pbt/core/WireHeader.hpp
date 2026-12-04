@@ -42,4 +42,9 @@ struct WireHeader {
 };
 static_assert(sizeof(WireHeader) == 80, "WireHeader must be exactly 80 bytes");
 
+// Upper bound on one wire message (header + payload); TCP receivers drop larger frames.
+inline constexpr uint32_t kMaxWireSize = 256u << 20;
+// Largest UDP payload over IPv4 (65535 - 20 IP - 8 UDP).
+inline constexpr uint32_t kMaxUdpDatagram = 65507u;
+
 }  // namespace pbt

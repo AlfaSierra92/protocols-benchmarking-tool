@@ -8,7 +8,7 @@ namespace pbt {
 
 class CsvSenderWriter {
 public:
-    explicit CsvSenderWriter(const std::filesystem::path& path);
+    CsvSenderWriter(const std::filesystem::path& path, std::string run_id);
     ~CsvSenderWriter();
 
     void write_row(const WireHeader& hdr, uint32_t payload_size_bytes,
@@ -19,6 +19,7 @@ public:
 
 private:
     std::ofstream out_;
+    std::string   run_id_;
     uint32_t      rows_since_flush_{0};
     static constexpr uint32_t kFlushEvery = 64;
 };

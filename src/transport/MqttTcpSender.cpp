@@ -2,6 +2,7 @@
 #include "pbt/payload/PayloadSource.hpp"
 #include "pbt/serialization/Serializer.hpp"
 #include "pbt/compression/Compressor.hpp"
+#include "MqttUtil.hpp"
 #include <format>
 
 namespace pbt {
@@ -12,13 +13,11 @@ MqttTcpSender::MqttTcpSender(const BenchmarkConfig& cfg,
                                std::unique_ptr<Compressor>    cmp,
                                NtpInfo ntp_info)
     : Sender(cfg, std::move(src), std::move(ser), std::move(cmp), ntp_info)
-    , client_(std::format("tcp://{}:{}", cfg.host, cfg.port), "pbt-sender") {}
+    , client_(std::format("tcp://{}:{}", cfg.host, cfg.port), detail::mqtt_client_id("sender")) {}
 
 std::expected<void, Error> MqttTcpSender::connect() {
     try {
-        mqtt::connect_options opts;
-        opts.set_clean_session(true);
-        client_.connect(opts)->wait();
+        client_.connect(detail::mqtt_connect_options())->wait();
         return {};
     } catch (const mqtt::exception& e) {
         return std::unexpected(Error{e.what()});

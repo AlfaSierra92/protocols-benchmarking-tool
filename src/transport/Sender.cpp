@@ -39,7 +39,7 @@ std::expected<WireHeader, Error> Sender::send(uint64_t seq_id, bool is_warmup) {
     hdr.compressor_id    = static_cast<uint8_t>(config_.compression);
     hdr.qos              = static_cast<uint8_t>(config_.mqtt_qos);
     hdr.flags            = is_warmup ? 0x04u : 0x00u;
-    if (ntp_info_.offset_ns == 0) hdr.set_ntp_disabled();
+    if (ntp_info_.disabled) hdr.set_ntp_disabled();
 
     hdr.ts_created_ns = now_ns();
     auto ser_result = serializer_->serialize(raw);
@@ -70,7 +70,7 @@ std::expected<void, Error> Sender::send_sentinel(uint64_t msgs_sent) {
     hdr.serializer_id    = static_cast<uint8_t>(config_.serializer);
     hdr.compressor_id    = static_cast<uint8_t>(config_.compression);
     hdr.set_sentinel();
-    if (ntp_info_.offset_ns == 0) hdr.set_ntp_disabled();
+    if (ntp_info_.disabled) hdr.set_ntp_disabled();
     hdr.ts_sent_ns    = now_ns();
     hdr.payload_size  = 0;
     hdr.original_size = 0;

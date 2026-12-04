@@ -78,6 +78,9 @@ std::expected<void, Error> UdpSender::do_send(std::span<const uint8_t> wire) {
     std::memcpy(&wh, wire.data(), sizeof(WireHeader));
     const uint64_t msg_id    = wh.sequence_id;
     const uint32_t total     = static_cast<uint32_t>((wire.size() + max_data - 1) / max_data);
+    if (total > UINT16_MAX)
+        return std::unexpected(Error{std::format(
+            "UDP: {} B needs {} fragments (max {}); raise udp_mtu", wire.size(), total, UINT16_MAX)});
     uint32_t offset = 0;
     for (uint32_t i = 0; i < total; ++i) {
         uint32_t chunk = std::min(max_data, static_cast<uint32_t>(wire.size()) - offset);

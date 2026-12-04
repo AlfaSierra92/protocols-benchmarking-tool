@@ -46,3 +46,23 @@ TEST(BenchmarkConfig, CborJsonAccepted) {
     cfg.payload_format = PayloadFmt::Json;
     EXPECT_TRUE(cfg.validate().has_value());
 }
+
+// CborSerializer parses JSON; yaml/kv records are not JSON → every send would fail.
+TEST(BenchmarkConfig, CborYamlKvRejected) {
+    BenchmarkConfig cfg;
+    cfg.serializer = SerFmt::Cbor;
+    for (auto f : {PayloadFmt::Yaml, PayloadFmt::Kv}) {
+        cfg.payload_format = f;
+        EXPECT_FALSE(cfg.validate().has_value());
+    }
+}
+
+TEST(BenchmarkConfig, UdpMtuBounds) {
+    BenchmarkConfig cfg;
+    cfg.udp_mtu = 65507;
+    EXPECT_TRUE(cfg.validate().has_value());
+    cfg.udp_mtu = 65508;
+    EXPECT_FALSE(cfg.validate().has_value());
+    cfg.udp_mtu = 104;  // 80 + 24: no room for data
+    EXPECT_FALSE(cfg.validate().has_value());
+}

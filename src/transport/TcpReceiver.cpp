@@ -83,7 +83,9 @@ void TcpReceiver::client_loop(int client_fd, std::stop_token st) {
     Bytes    buf;  // reused across messages
     uint32_t len_ne{};
     while (recv_exact(client_fd, reinterpret_cast<uint8_t*>(&len_ne), sizeof(len_ne), st)) {
-        buf.resize(ntohl(len_ne));
+        const uint32_t len = ntohl(len_ne);
+        if (len > kMaxWireSize) break;  // corrupt / hostile length prefix
+        buf.resize(len);
         if (!recv_exact(client_fd, buf.data(), buf.size(), st)) break;
         on_wire_bytes(buf);
     }

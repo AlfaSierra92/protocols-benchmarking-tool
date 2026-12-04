@@ -35,9 +35,9 @@ ZstdCompressor::compress(std::span<const uint8_t> in) {
                                           out.data(), out.size(),
                                           in.data(),  in.size(), cdict_);
     } else {
-        result = ZSTD_compressCCtx(cctx_.get(),
-                                    out.data(), out.size(),
-                                    in.data(),  in.size(), 3);
+        result = ZSTD_compress2(cctx_.get(),  // level set on cctx_ in ctor
+                                 out.data(), out.size(),
+                                 in.data(),  in.size());
     }
     if (ZSTD_isError(result))
         return std::unexpected(Error{

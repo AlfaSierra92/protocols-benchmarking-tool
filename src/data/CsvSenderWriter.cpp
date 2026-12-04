@@ -11,8 +11,8 @@ std::string CsvSenderWriter::header() {
            "ntp_offset_ns,crc32\n";
 }
 
-CsvSenderWriter::CsvSenderWriter(const std::filesystem::path& path)
-    : out_(path, std::ios::out | std::ios::trunc) {
+CsvSenderWriter::CsvSenderWriter(const std::filesystem::path& path, std::string run_id)
+    : out_(path, std::ios::out | std::ios::trunc), run_id_(std::move(run_id)) {
     if (!out_) throw std::runtime_error("Cannot open sender CSV: " + path.string());
     out_ << header();
 }
@@ -23,8 +23,8 @@ CsvSenderWriter::~CsvSenderWriter() {
 
 void CsvSenderWriter::write_row(const WireHeader& hdr, uint32_t payload_size_bytes,
                                  uint32_t wire_size_bytes) {
-    out_ << std::format(",{},{},",
-                        hdr.sequence_id,
+    out_ << std::format("{},{},{},",
+                        run_id_, hdr.sequence_id,
                         hdr.is_warmup() ? 1 : 0);
     out_ << std::format("{},{},",
                         payload_size_bytes, wire_size_bytes);

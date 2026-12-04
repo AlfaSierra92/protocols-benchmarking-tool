@@ -30,9 +30,11 @@ struct Error {
 
 // RFC 4330 SNTP result: true_time = local_reading + offset_ns.
 // uncertainty_ns bounds the offset error (~half the best sample's RTT); 0 when NTP is disabled.
+// disabled: no sync performed (--no-ntp / loopback skip) — distinct from a measured offset of 0.
 struct NtpInfo {
     int64_t offset_ns{0};
     int64_t uncertainty_ns{0};
+    bool    disabled{true};
 };
 
 [[nodiscard]] inline int64_t now_ns() noexcept {

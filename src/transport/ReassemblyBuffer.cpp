@@ -6,7 +6,7 @@ namespace pbt {
 ReassemblyBuffer::ReassemblyBuffer(std::chrono::milliseconds expiry_ms)
     : expiry_ms_(expiry_ms) {}
 
-std::size_t ReassemblyBuffer::insert(const FragmentHeader& fhdr,
+void ReassemblyBuffer::insert(const FragmentHeader& fhdr,
                                       std::span<const uint8_t> data,
                                       const ReassembledCallback& cb) {
     auto& slot = slots_[fhdr.message_id];
@@ -21,7 +21,6 @@ std::size_t ReassemblyBuffer::insert(const FragmentHeader& fhdr,
         ++slot.received;
     }
 
-    std::size_t swept = 0;
     if (slot.complete()) {
         Bytes msg;
         msg.reserve(std::accumulate(slot.frags.begin(), slot.frags.end(),
@@ -33,7 +32,6 @@ std::size_t ReassemblyBuffer::insert(const FragmentHeader& fhdr,
         sweep_expired();
         cb(std::move(msg));
     }
-    return swept;
 }
 
 void ReassemblyBuffer::sweep_expired() {
