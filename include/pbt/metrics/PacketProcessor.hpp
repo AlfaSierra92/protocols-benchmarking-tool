@@ -49,6 +49,7 @@ private:
     bool     first_packet_{true};
     bool     have_last_e2e_{false};
     double   last_e2e_delay_us_{0.0};
+    double   last_application_e2e_delay_us_{0.0};
 
     // Throughput window: measured (non-warmup, decoded) packets by arrival time
     int64_t  first_rx_ns_{0};
@@ -66,8 +67,9 @@ private:
     int64_t  ntp_receiver_uncertainty_ns_{0};
 
     std::mt19937_64    rng_{std::random_device{}()};  // reservoir sampling
+    LatencyAccumulator application_e2e_acc_;
     LatencyAccumulator e2e_acc_, ser_acc_, cmp_acc_, decomp_acc_, deser_acc_;
-    WelfordAccumulator jitter_acc_;
+    WelfordAccumulator jitter_acc_, application_jitter_acc_;
 
     uint64_t msgs_received_{0};
     uint64_t out_of_order_{0};

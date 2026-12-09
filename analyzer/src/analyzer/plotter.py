@@ -21,7 +21,8 @@ _ALPHA_HIST = 0.35
 _ALPHA_SCATTER = 0.3
 
 _LATENCY_DIMS = [
-    ("e2e", "e2e_delay_us", "End-to-End Delay"),
+    ("e2e", "e2e_delay_us", "Communication Delay (sent to received)"),
+    ("application_e2e", "application_e2e_delay_us", "Application End-to-End Delay"),
     ("serialization", "serialization_us", "Serialization"),
     ("compression", "compression_us", "Compression"),
     ("transport", "transport_us", "Transport"),

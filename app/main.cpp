@@ -397,10 +397,10 @@ static int run(int argc, char* argv[]) {
             std::cerr << "[WARN] save_result: " << r.error().message << '\n';
 
         // Print summary
-        std::cout << std::format("[DONE] received={} loss_pct={:.2f} e2e_mean_us={:.1f}\n",
+        std::cout << std::format("[DONE] received={} loss_pct={:.2f} e2e_mean_us={:.1f} application_e2e_mean_us={:.1f}\n",
                                   result.msgs_received,
                                   result.packet_loss_pct,
-                                  result.e2e.mean_us);
+                                  result.e2e.mean_us, result.application_e2e.mean_us);
         return 0;
     }
 

@@ -5,6 +5,9 @@
 #include "pbt/metrics/PacketProcessor.hpp"
 #include "pbt/serialization/NoneSerializer.hpp"
 #include <filesystem>
+#include <fstream>
+#include <sstream>
+#include <unordered_map>
 
 using namespace pbt;
 
@@ -103,4 +106,91 @@ TEST(PacketProcessor, PercentilesForAllDimensions) {
     EXPECT_NEAR(r.serialization.p99_us, 99.01, 1e-9);
     EXPECT_NEAR(r.serialization.max_us, 100.0, 1e-9);
     EXPECT_NEAR(r.e2e.p50_us, 10.0, 1e-9);
+}
+
+namespace {
+using CsvRow = std::unordered_map<std::string, std::string>;
+std::vector<CsvRow> read_rows(Fixture& f) {
+    f.writer.flush();
+    std::ifstream in(f.csv);
+    std::string line, cell;
+    std::getline(in, line);
+    std::istringstream headers(line);
+    std::vector<std::string> names;
+    while (std::getline(headers, cell, ',')) names.push_back(cell);
+    std::vector<CsvRow> rows;
+    while (std::getline(in, line)) {
+        std::istringstream values(line);
+        CsvRow row;
+        size_t i = 0;
+        while (std::getline(values, cell, ',')) {
+            EXPECT_LT(i, names.size());
+            if (i < names.size()) row[names[i++]] = cell;
+        }
+        EXPECT_EQ(i, names.size());
+        rows.push_back(std::move(row));
+    }
+    return rows;
+}
+}
+
+TEST(PacketProcessor, ApplicationLatencyIncludesSenderAndReceiverPipeline) {
+    // Check NTP-enabled and disabled paths, including nonzero stored offsets.
+    for (bool disabled : {false, true}) {
+        Fixture f;
+        const auto rx = now_ns() - 10'000'000; // includes a known receiver queue wait
+        auto p = make_pkt(0, rx, 1000);
+        p.header.flags = disabled ? 0x08u : 0;
+        p.header.ntp_offset_ns = 50'000;
+        p.receiver_ntp_offset_ns = 10'000;
+        p.header.ntp_uncertainty_ns = 3000;
+        p.receiver_ntp_uncertainty_ns = 2000;
+        p.header.ts_created_ns = p.header.ts_sent_ns - 700'000;
+        p.header.ts_serialized_ns = p.header.ts_created_ns + 400'000;
+        p.header.ts_compressed_ns = p.header.ts_serialized_ns + 200'000;
+        const auto r = f.run({p});
+        const auto rows = read_rows(f);
+        ASSERT_EQ(rows.size(), 1u);
+        const auto& row = rows.front();
+        const auto ready = std::stoll(row.at("ts_deserialized_ns"));
+        const double correction = disabled ? 0.0 : -40.0;
+        const double expected = ns_to_us(ready - p.header.ts_created_ns) + correction;
+        EXPECT_NEAR(std::stod(row.at("application_e2e_delay_us")), expected, 0.00051);
+        EXPECT_NEAR(r.application_e2e.mean_us, expected, 1e-6);
+        EXPECT_NEAR(r.application_e2e.p99_us, expected, 1e-6);
+        EXPECT_NEAR(r.e2e.mean_us, 1000.0 + correction, 1e-6);
+        EXPECT_DOUBLE_EQ(r.transport.mean_us, r.e2e.mean_us);
+        EXPECT_GT(r.application_e2e.mean_us, r.e2e.mean_us + 10'000.0);
+        EXPECT_NEAR(r.serialization.mean_us, 400.0, 1e-6);
+        EXPECT_NEAR(r.compression.mean_us, 200.0, 1e-6);
+        EXPECT_DOUBLE_EQ(r.ntp_sync_uncertainty_us, disabled ? 0.0 : 5.0);
+        const auto j = r.to_json();
+        EXPECT_DOUBLE_EQ(j["latency"]["application_e2e"]["mean_us"].get<double>(), expected);
+    }
+}
+
+TEST(PacketProcessor, ApplicationStatsExcludeFailuresAndWarmup) {
+    Fixture f;
+    const auto rx = now_ns() - 10'000'000;
+    auto good = make_pkt(0, rx, 10);
+    good.header.ts_created_ns = good.header.ts_sent_ns - 500'000;
+    auto warm = good;
+    warm.header.set_warmup();
+    warm.header.ts_created_ns -= 1'000'000'000;
+    auto bad_crc = good;
+    bad_crc.header.payload_crc32 ^= 1;
+    auto bad_decode = make_pkt(2, rx, 10, 0xFF);
+    const auto r = f.run({good, warm, bad_crc, bad_decode});
+    const auto rows = read_rows(f);
+    ASSERT_EQ(rows.size(), 4u);
+    EXPECT_EQ(r.crc_error_count, 1u);
+    EXPECT_EQ(r.decode_error_count, 1u);
+    EXPECT_NEAR(r.application_e2e.mean_us,
+                std::stod(rows[0].at("application_e2e_delay_us")), 0.00051);
+    EXPECT_DOUBLE_EQ(r.application_e2e.min_us, r.application_e2e.max_us);
+    EXPECT_DOUBLE_EQ(r.application_e2e.jitter_us, 0.0);
+    EXPECT_EQ(rows[2].at("decode_ok"), "0");
+    EXPECT_EQ(rows[3].at("decode_ok"), "0");
+    EXPECT_EQ(std::stod(rows[2].at("application_e2e_delay_us")), 0.0);
+    EXPECT_EQ(std::stod(rows[3].at("application_e2e_delay_us")), 0.0);
 }

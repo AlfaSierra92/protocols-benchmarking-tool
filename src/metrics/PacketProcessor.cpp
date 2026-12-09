@@ -69,8 +69,10 @@ PacketMetrics PacketProcessor::compute(InboundPacket& pkt) {
     auto decomp = cmp_.decompress(pkt.wire_payload, pkt.header.original_size);
     m.ts_decompressed_ns = now_ns();
     if (decomp) {
-        m.decode_ok          = ser_.deserialize(*decomp).has_value();
+        // Keep the decoded value alive at the data-ready timestamp.
+        auto decoded = ser_.deserialize(*decomp);
         m.ts_deserialized_ns = now_ns();
+        m.decode_ok = decoded.has_value();
     }
     m.ts_processed_ns = now_ns();
     if (!m.decode_ok) {
@@ -89,6 +91,9 @@ PacketMetrics PacketProcessor::compute(InboundPacket& pkt) {
                                            m.ntp_offset_sender_ns, m.ntp_offset_receiver_ns,
                                            m.ntp_disabled);
     m.transport_us = m.e2e_delay_us;
+    m.application_e2e_delay_us = compute_e2e_delay_us(
+        m.ts_deserialized_ns, m.ts_created_ns,
+        m.ntp_offset_sender_ns, m.ntp_offset_receiver_ns, m.ntp_disabled);
     m.ntp_sync_uncertainty_us = m.ntp_disabled ? 0.0
         : ns_to_us(m.ntp_uncertainty_sender_ns + m.ntp_uncertainty_receiver_ns);
 
@@ -125,9 +130,15 @@ void PacketProcessor::process_loop() {
 
         if (m.is_warmup || !m.decode_ok) continue;  // warmup / undecodable excluded from stats
 
-        if (have_last_e2e_) jitter_acc_.update(m.jitter_us);
+        if (have_last_e2e_) {
+            jitter_acc_.update(m.jitter_us);
+            application_jitter_acc_.update(std::abs(
+                m.application_e2e_delay_us - last_application_e2e_delay_us_));
+        }
+        last_application_e2e_delay_us_ = m.application_e2e_delay_us;
         have_last_e2e_ = true;
         e2e_acc_.update(m.e2e_delay_us, rng_);
+        application_e2e_acc_.update(m.application_e2e_delay_us, rng_);
         ser_acc_.update(m.serialization_us, rng_);
         cmp_acc_.update(m.compression_us, rng_);
         decomp_acc_.update(m.decompression_us, rng_);
@@ -174,6 +185,8 @@ RunResult PacketProcessor::finalize() const {
         r.throughput_bytes_per_sec = static_cast<double>(rx_bytes_after_first_) / span_s;
     }
 
+    r.application_e2e = application_e2e_acc_.stats();
+    r.application_e2e.jitter_us = application_jitter_acc_.mean();
     r.e2e             = e2e_acc_.stats();
     r.e2e.jitter_us   = jitter_acc_.mean();  // arrival order
     r.transport       = r.e2e;               // transport == sent→received transit

@@ -3,7 +3,7 @@
 
 namespace pbt {
 
-// Fixed 72-byte binary header prepended to every Message.
+// Fixed 80-byte binary header prepended to every Message.
 // All fields naturally aligned — no pragma pack needed.
 struct WireHeader {
     // offset  0 — control (8 bytes)
@@ -22,7 +22,7 @@ struct WireHeader {
     uint8_t  padding[3]{};
     uint32_t payload_crc32{0};      // CRC32 of payload bytes; validated before decompression
     // offset 32 — send-side timestamps ns since epoch (40 bytes)
-    int64_t  ts_created_ns{0};
+    int64_t  ts_created_ns{0};     // raw payload ready, immediately before serialization
     int64_t  ts_serialized_ns{0};
     int64_t  ts_compressed_ns{0};
     int64_t  ts_sent_ns{0};

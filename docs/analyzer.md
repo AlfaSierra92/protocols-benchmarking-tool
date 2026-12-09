@@ -50,12 +50,14 @@ Each session creates a timestamped subfolder:
 ```
 plots/20260625_143022_500hz_512B_10s/
 ├── hist_e2e.png / .pdf
+├── hist_application_e2e.png / .pdf
 ├── hist_serialization.png / .pdf
 ├── hist_compression.png / .pdf
 ├── hist_transport.png / .pdf
 ├── hist_decompression.png / .pdf
 ├── hist_deserialization.png / .pdf
 ├── scatter_e2e.png / .pdf
+├── scatter_application_e2e.png / .pdf
 ├── scatter_serialization.png / .pdf
 ├── scatter_compression.png / .pdf
 ├── scatter_transport.png / .pdf
@@ -67,7 +69,7 @@ plots/20260625_143022_500hz_512B_10s/
 └── ts_throughput.png / .pdf
 ```
 
-32 files total (16 figures × PNG + PDF).
+36 files total (18 figures × PNG + PDF).
 
 ## Plot Descriptions
 
@@ -76,9 +78,9 @@ plots/20260625_143022_500hz_512B_10s/
 | File | Source | Description |
 |------|--------|-------------|
 | `hist_{dim}` | `packets.csv` | Overlaid semi-transparent filled histograms (alpha 0.35, solid outline), one per run, shared bins. Log-spaced bins/axis when values span > 2 decades. Dimensions with all-zero values (e.g. `serialization` when `serializer=none`) are annotated as N/A. |
-| `scatter_{dim}` | `packets.csv` | One panel per run (shared x/y axes): every packet as a faint point (x = elapsed seconds from first received packet) + rolling median as a bold line of the same color (window = 5% of packet count). Log y-axis when values span > 2 decades. `scatter_e2e` is the end-to-end delay timeline. |
+| `scatter_{dim}` | `packets.csv` | One panel per run (shared x/y axes): every packet as a faint point (x = elapsed seconds from first received packet) + rolling median as a bold line of the same color (window = 5% of packet count). Log y-axis when values span > 2 decades. `scatter_e2e` is the communication delay timeline; `scatter_application_e2e` measures raw-payload availability through successful decoding. |
 
-Latency dimensions: `e2e`, `serialization`, `compression`, `transport`, `decompression`, `deserialization`.
+Latency dimensions: `e2e` (legacy sent→received communication), `application_e2e` (created→deserialized), `serialization`, `compression`, `transport`, `decompression`, `deserialization`.
 
 ### Summary & reliability plots
 

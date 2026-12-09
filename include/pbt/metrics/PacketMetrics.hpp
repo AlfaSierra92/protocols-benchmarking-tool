@@ -41,7 +41,8 @@ struct PacketMetrics {
     int64_t ntp_uncertainty_receiver_ns{0};
     bool    ntp_disabled{true};
 
-    double e2e_delay_us{0.0};
+    double e2e_delay_us{0.0};  // legacy communication latency (sent→received)
+    double application_e2e_delay_us{0.0}; // created→successfully deserialized, NTP-corrected
     double ntp_sync_uncertainty_us{0.0};  // ± band on e2e_delay_us from clock-sync error; 0 when ntp_disabled
     double serialization_us{0.0};
     double compression_us{0.0};

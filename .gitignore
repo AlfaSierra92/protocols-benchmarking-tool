@@ -1,6 +1,7 @@
 build/
 results/*
 !results/.gitkeep
+analyzer/plots/*
 .env
 *.pyc
 __pycache__/

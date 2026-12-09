@@ -298,16 +298,22 @@ ntp_offset_sender_ns, ntp_offset_receiver_ns,
 ntp_uncertainty_sender_ns, ntp_uncertainty_receiver_ns, ntp_disabled,
 e2e_delay_us, ntp_sync_uncertainty_us, serialization_us, compression_us, transport_us,
 decompression_us, deserialization_us, processing_us,
-jitter_us, is_out_of_order, is_duplicate, seq_gap
+jitter_us, is_out_of_order, is_duplicate, seq_gap, decode_ok, is_warmup, application_e2e_delay_us
 ```
 
 Key derived columns:
 
 - `e2e_delay_us = (ts_received_ns − ts_sent_ns + ntp_offset_receiver_ns − ntp_offset_sender_ns) / 1000`, or the raw uncorrected delta if `ntp_disabled = 1` (both offsets treated as 0 in that case regardless of their stored values)
 - `ntp_sync_uncertainty_us` — ± band on `e2e_delay_us` from clock-sync error (sum of both sides' uncertainty, in µs); 0 when `ntp_disabled = 1`. See [docs/ntp-sync.md](ntp-sync.md) — don't trust `e2e_delay_us` at a finer resolution than this.
+- `application_e2e_delay_us = (ts_deserialized_ns − ts_created_ns + ntp_offset_receiver_ns − ntp_offset_sender_ns) / 1000`, with the same offset suppression when `ntp_disabled = 1`. It measures raw-payload availability at the sender to successful decoding at the receiver. It includes serialization, compression, sender CRC/header preparation, communication, receiver copying/queue wait/CRC validation, decompression and deserialization. Payload generation/file reading (before `ts_created_ns`), decoded-value destruction, CSV logging and subsequent application logic are excluded. The decoded value is still alive at `ts_deserialized_ns`; this benchmark has no further application processing stage.
+- `e2e_delay_us` and `transport_us` retain their existing sent→received meaning. These are software communication measurements: `ts_sent_ns` precedes wire assembly and the transport call; `ts_received_ns` is taken when a complete message reaches the common receiver handler (after transport framing/reassembly). They are not hardware network timestamps.
+- Both cross-host latency metrics have the same `ntp_sync_uncertainty_us`. Startup SNTP correction assumes clock offsets remain stable during the run; clock drift or wall-clock adjustments can affect either metric. `--no-ntp` requires already synchronized clocks for cross-host comparisons.
+- Application latency is valid only for `crc_ok = 1` and `decode_ok = 1`; failed packets retain zero placeholders and are excluded from aggregate latency statistics. Warmup packets are also excluded from aggregates.
 - `jitter_us = |e2e_delay_us − previous_packet_e2e_delay_us|`
 - `seq_gap > 0` → number of packets presumed lost before this one
 
 ### `summary.json`
 
-Aggregated statistics: mean, stddev, min, max, p50, p95, p99, p99.9 for `e2e` delay and each pipeline stage (`serialization`, `compression`, `transport`, `decompression`, `deserialization`). Also includes: `msgs_sent`, `msgs_received`, `packet_loss_pct`, `out_of_order_count`, `duplicate_count`, `crc_error_count`, `overflow_count`, `throughput_bytes_per_sec`, `throughput_msgs_per_sec`, and an `ntp` block (`server`, `disabled`, both sides' `*_offset_ns`/`*_uncertainty_ns`, `sync_uncertainty_us`) — see [docs/ntp-sync.md](ntp-sync.md).
+Aggregated statistics: mean, stddev, min, max, p50, p95, p99, p99.9 for legacy communication `e2e`, application `application_e2e`, and each pipeline stage (`serialization`, `compression`, `transport`, `decompression`, `deserialization`). Also includes: `msgs_sent`, `msgs_received`, `packet_loss_pct`, `out_of_order_count`, `duplicate_count`, `crc_error_count`, `overflow_count`, `throughput_bytes_per_sec`, `throughput_msgs_per_sec`, and an `ntp` block (`server`, `disabled`, both sides' `*_offset_ns`/`*_uncertainty_ns`, `sync_uncertainty_us`) — see [docs/ntp-sync.md](ntp-sync.md).
+
+`latency.application_e2e` also reports arrival-order jitter, computed between consecutive successfully decoded, non-warmup packets. Its percentiles are computed from individual application latency samples, not sums of stage percentiles. Older output files lack the new column/block; the analyzer displays N/A for that dimension. No additional CLI flag or wire-header change is required.

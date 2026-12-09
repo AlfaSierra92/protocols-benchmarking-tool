@@ -40,6 +40,7 @@ nlohmann::json RunResult::to_json() const {
     j["throughput_bytes_per_sec"]= throughput_bytes_per_sec;
     j["latency"] = {
         {"e2e",             latency_to_json(e2e)},
+        {"application_e2e", latency_to_json(application_e2e)},
         {"serialization",   latency_to_json(serialization)},
         {"compression",     latency_to_json(compression)},
         {"transport",       latency_to_json(transport)},

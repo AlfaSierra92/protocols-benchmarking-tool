@@ -24,7 +24,8 @@ struct RunResult {
     double throughput_msgs_per_sec{0.0};
     double throughput_bytes_per_sec{0.0};
 
-    LatencyStats e2e;
+    LatencyStats e2e;  // legacy communication latency
+    LatencyStats application_e2e;
     LatencyStats serialization;
     LatencyStats compression;
     LatencyStats transport;
